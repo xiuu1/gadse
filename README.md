@@ -1,0 +1,34 @@
+# Gadse
+
+A small chunky desktop cat for Windows and macOS.
+
+- **Click** the cat to pet it, **drag** it to move it around.
+- It blinks, wanders around and falls asleep when ignored.
+- Tray / menu bar icon:
+  - **Call cat home**: brings the cat back to the bottom-right corner
+  - **Always on top**: on = above all windows, off = stays on the desktop behind your windows
+  - **Start with computer**: autostart on login
+  - **Quit**
+
+## Development (Windows)
+
+Requires Node.js, Rust and the Visual Studio C++ Build Tools.
+
+```
+npm install
+npm run dev      # run with live reload
+npm run build    # build the installer (src-tauri/target/release/bundle/nsis)
+```
+
+## Builds
+
+Every push to `main` builds a Windows installer and a universal macOS `.dmg`
+via GitHub Actions (see the *Actions* tab → latest run → *Artifacts*).
+
+### Opening the macOS build
+
+The app is not signed with an Apple Developer ID, so macOS blocks it the first time:
+
+1. Open the `.dmg` and drag **Gadse** into **Applications**.
+2. Open Gadse once. macOS will say it can't verify the developer → click **Done**.
+3. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Gadse</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div id="stage">
+      <svg id="cat" class="cat" viewBox="-8 0 216 190" xmlns="http://www.w3.org/2000/svg">
+        <ellipse class="shadow" cx="100" cy="182" rx="64" ry="7" />
+
+        <g class="flip">
+          <g class="bob">
+            <!-- tail (behind body) -->
+            <g class="tail">
+              <path class="tail-outline" d="M146 160 C 188 162, 196 122, 174 104" />
+              <path class="tail-fill" d="M146 160 C 188 162, 196 122, 174 104" />
+              <path class="tail-tip" d="M178 112 C 182 108, 180 104, 174 104" />
+            </g>
+
+            <!-- body -->
+            <g class="body">
+              <ellipse class="fur line" cx="100" cy="136" rx="60" ry="46" />
+              <ellipse class="belly" cx="100" cy="144" rx="32" ry="30" />
+              <path class="stripe" d="M46 128 Q56 126 60 132" />
+              <path class="stripe" d="M154 128 Q144 126 140 132" />
+            </g>
+
+            <!-- paws -->
+            <ellipse class="paw paw-l belly line" cx="78" cy="176" rx="15" ry="9" />
+            <ellipse class="paw paw-r belly line" cx="122" cy="176" rx="15" ry="9" />
+
+            <!-- head -->
+            <g class="head">
+              <path class="fur line" d="M58 72 L60 26 L94 50 Z" />
+              <path class="ear-in" d="M65 61 L66 38 L84 51 Z" />
+              <path class="fur line" d="M142 72 L140 26 L106 50 Z" />
+              <path class="ear-in" d="M135 61 L134 38 L116 51 Z" />
+
+              <ellipse class="fur line" cx="100" cy="80" rx="56" ry="43" />
+
+              <path class="stripe" d="M100 39 L100 52" />
+              <path class="stripe" d="M87 41 L90 52" />
+              <path class="stripe" d="M113 41 L110 52" />
+
+              <ellipse class="blush" cx="66" cy="96" rx="9" ry="5" />
+              <ellipse class="blush" cx="134" cy="96" rx="9" ry="5" />
+
+              <g class="eyes-open">
+                <ellipse class="eye" cx="80" cy="80" rx="7.5" ry="9.5" />
+                <ellipse class="eye" cx="120" cy="80" rx="7.5" ry="9.5" />
+                <circle class="glint" cx="82.5" cy="76" r="2.8" />
+                <circle class="glint" cx="122.5" cy="76" r="2.8" />
+              </g>
+              <g class="eyes-closed">
+                <path class="stroke" d="M71 82 Q80 89 89 82" />
+                <path class="stroke" d="M111 82 Q120 89 129 82" />
+              </g>
+              <g class="eyes-happy">
+                <path class="stroke" d="M71 85 Q80 73 89 85" />
+                <path class="stroke" d="M111 85 Q120 73 129 85" />
+              </g>
+
+              <path class="nose" d="M95.5 91 L104.5 91 L100 96.5 Z" />
+              <path class="stroke thin mouth" d="M91 99 Q95.5 104 100 99 Q104.5 104 109 99" />
+              <ellipse class="mouth-open" cx="100" cy="103" rx="4" ry="4.5" />
+
+              <path class="stroke thin" d="M56 92 L36 87" />
+              <path class="stroke thin" d="M56 99 L36 101" />
+              <path class="stroke thin" d="M144 92 L164 87" />
+              <path class="stroke thin" d="M144 99 L164 101" />
+            </g>
+          </g>
+        </g>
+
+        <g class="zzz">
+          <text x="148" y="40">z</text>
+          <text x="160" y="26">z</text>
+          <text x="172" y="12">Z</text>
+        </g>
+      </svg>
+      <div id="fx"></div>
+    </div>
+    <script src="main.js"></script>
+  </body>
+</html>
