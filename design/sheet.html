@@ -2,61 +2,65 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>Gadse – pose sheet</title>
+    <title>Gadse – emotion sheet</title>
     <link rel="stylesheet" href="../src/styles.css" />
     <style>
-      html, body { overflow: auto; background: #efe9df; font: 14px system-ui, sans-serif; color: #3a332c; }
+      html, body { overflow: auto; background: #e9e6e1; font: 14px system-ui, sans-serif; color: #3a332c; }
       body { padding: 24px; }
       h1 { font-size: 18px; margin: 0 0 4px; }
       p { margin: 0 0 18px; color: #7a6f63; }
-      .grid { display: grid; grid-template-columns: repeat(auto-fill, 240px); gap: 18px; }
-      .cell { border-radius: 14px; overflow: hidden; background: #f7f2ea; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
-      .cell.dark { background: linear-gradient(160deg, #2b3242, #151a24); }
-      .cell.photo { background: linear-gradient(160deg, #c9a56b, #6d5a3d); }
-      .art { width: 240px; height: 200px; position: relative; }
+      .grid { display: grid; grid-template-columns: repeat(auto-fill, 240px); gap: 16px; }
+      .cell { border-radius: 14px; overflow: hidden; background: #f3f1ed; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+      .cell.drag { background: #dfe7ec; }
+      .art { width: 240px; height: 256px; position: relative; }
       .label { padding: 8px 12px; font-weight: 600; }
-      .dark .label, .photo .label { color: #eee; }
     </style>
   </head>
   <body>
-    <h1>Gadse – pose sheet</h1>
-    <p>All states live: breathing, tail and blinking are animated. Hover the "live" cell and click it.</p>
+    <h1>Gadse – emotion sheet</h1>
+    <p>Everything is live. Drag the cat in the blue cell left and right to test the dangling physics.</p>
     <div class="grid" id="grid"></div>
     <script src="../src/cat.js"></script>
     <script>
       const cells = [
-        ["Sit – idle", { pose: "sit", eyes: "open" }],
-        ["Looking around", { pose: "sit", eyes: "open", lx: "-4px", ly: "-1px" }],
-        ["Dreamy", { pose: "sit", eyes: "open", lx: "-3px", ly: "-4px", cls: ["dreamy"] }],
-        ["Drowsy", { pose: "sit", eyes: "half" }],
-        ["Petted", { pose: "sit", eyes: "happy", cls: ["purr"] }],
-        ["Picked up", { pose: "sit", eyes: "wide", cls: ["held"] }],
-        ["Loaf", { pose: "loaf", eyes: "open" }],
-        ["Sleeping", { pose: "loaf", eyes: "closed", cls: ["sleeping"] }],
-        ["Peek", { pose: "peek", eyes: "open", lx: "2px" }],
-        ["On dark wallpaper", { pose: "sit", eyes: "open", bg: "dark" }],
-        ["Sleeping, dark", { pose: "loaf", eyes: "closed", cls: ["sleeping"], bg: "dark" }],
-        ["On a photo", { pose: "sit", eyes: "open", lx: "-3px", ly: "-4px", cls: ["dreamy"], bg: "photo" }],
-        ["Petted, photo", { pose: "sit", eyes: "happy", bg: "photo" }],
+        ["Neutral", "sit", "neutral"],
+        ["Looking to the side (depth)", "sit", "neutral", false, { lookX: 6, saccade: 0 }],
+        ["Staring into the abyss", "sit", "stare"],
+        ["Playful", "sit", "playful"],
+        ["Tired", "sit", "tired"],
+        ["Sad", "sit", "sad"],
+        ["Petted", "sit", "happy"],
+        ["Startled", "sit", "startled"],
+        ["Picked up (drag me)", "sit", "held", true],
+        ["Lying", "loaf", "neutral"],
+        ["Lying, looking aside", "loaf", "neutral", false, { lookX: -5, saccade: 0 }],
+        ["Lying, tired", "loaf", "tired"],
+        ["Lying, stare", "loaf", "stare"],
+        ["Sleeping", "loaf", "sleep"],
       ];
       const grid = document.getElementById("grid");
-      for (const [label, s] of cells) {
+      for (const [label, pose, emotion, drag, over] of cells) {
         const cell = document.createElement("div");
-        cell.className = "cell " + (s.bg || "");
+        cell.className = "cell" + (drag ? " drag" : "");
         cell.innerHTML = `<div class="art"></div><div class="label">${label}</div>`;
         grid.appendChild(cell);
-        const cat = GadseArt.createCat(cell.querySelector(".art"));
-        cat.dataset.pose = s.pose;
-        cat.dataset.eyes = s.eyes;
-        for (const c of s.cls || []) cat.classList.add(c);
-        if (s.lx) cat.style.setProperty("--lx", s.lx);
-        if (s.ly) cat.style.setProperty("--ly", s.ly);
-        // little bit of life: blink every few seconds where the eyes are open
-        if (s.eyes === "open") {
-          setInterval(() => {
-            cat.classList.add("blink");
-            setTimeout(() => cat.classList.remove("blink"), 140);
-          }, 2500 + Math.random() * 3000);
+        const art = cell.querySelector(".art");
+        const cat = GadseRig.create(art, { pose, emotion });
+        if (over) cat.setEmotion(emotion, over);
+        if (drag) {
+          cat.setHeld(true);
+          let last = null;
+          art.addEventListener("pointermove", (e) => {
+            if (!(e.buttons & 1)) return;
+            const now = performance.now();
+            if (last) {
+              const dt = Math.max(1, now - last.t) / 1000;
+              cat.setVelocity((e.clientX - last.x) / dt * 0.6, (e.clientY - last.y) / dt * 0.6);
+            }
+            last = { x: e.clientX, y: e.clientY, t: now };
+          });
+          setInterval(() => { if (last && performance.now() - last.t > 60) cat.setVelocity(0, 0); }, 50);
+          window.dragCat = cat;
         }
       }
     </script>

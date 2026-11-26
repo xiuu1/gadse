@@ -1,6 +1,6 @@
 :root {
   --ink: #161413;
-  --cream: #f6f1e7;
+  --chalk: #dedad2;
   --pink: #f0a3b1;
   --dream: #8db6cc;
 }
@@ -17,126 +17,36 @@ body {
   -webkit-user-select: none;
 }
 
-#stage { position: relative; width: 100%; height: 100%; }
+/* the cat's own 240×256 box; it gets offset while the window is enlarged during a drag */
+#stage { position: absolute; left: 0; top: 0; width: 240px; height: 256px; }
 
-.cat { width: 100%; height: 100%; display: block; overflow: visible; cursor: grab; }
-.cat.held { cursor: grabbing; }
+/* only painted parts of the cat take the mouse; the empty svg box doesn't */
+.cat { width: 100%; height: 100%; display: block; overflow: visible; pointer-events: none; }
+.cat .rig, .cat .rig * { pointer-events: visiblePainted; cursor: grab; }
+.cat.held .rig, .cat.held .rig * { cursor: grabbing; }
 
-/* ---------- art ---------- */
+/* silhouette */
 .cat .sil { fill: var(--ink); }
-.cat .tail-path { fill: none; stroke: var(--ink); stroke-width: 24; stroke-linecap: round; }
+.cat .tail { fill: none; stroke: var(--ink); stroke-linecap: round; stroke-linejoin: round; }
 .cat .shadow { fill: rgba(0, 0, 0, 0.2); pointer-events: none; }
 
-.cat .eye > * { fill: none; stroke: var(--cream); stroke-width: 4.6; stroke-linecap: round; stroke-linejoin: round; }
-.cat .nose { fill: var(--pink); }
-.cat .ticks path, .cat .spark path { stroke: var(--cream); stroke-width: 2.6; stroke-linecap: round; }
-.cat .ticks { opacity: 0.85; }
-.cat .spark { opacity: 0; transition: opacity 0.15s; }
-.cat[data-eyes="wide"] .spark { opacity: 1; }
-.cat .blush path { stroke: var(--pink); stroke-width: 2.6; stroke-linecap: round; }
-.cat .blush { opacity: 0; transition: opacity 0.3s; }
+/* face: chalky two-tone rings, black inside (they poke out of the head) */
+.cat .ring-outer { fill: var(--ink); stroke: #ebe8e2; stroke-width: 5.6; }
+.cat .ring-inner { display: none; }
+.cat .lid { fill: var(--ink); }
+.cat .line { fill: none; stroke: #e6e3dd; stroke-width: 5; stroke-linecap: round; }
+.cat .ticks path, .cat .spark path, .cat .brow { fill: none; stroke: var(--chalk); stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+.cat .blush path { stroke: var(--pink); stroke-width: 2.8; stroke-linecap: round; }
 
-.cat .ledge { fill: none; stroke: var(--ink); stroke-width: 6; stroke-linecap: round; display: none; }
-.cat .dots circle { fill: var(--dream); opacity: 0; }
-.cat .zzz { display: none; pointer-events: none; }
-.cat .zzz path { fill: none; stroke: var(--dream); stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
-.cat .zzz > g { opacity: 0; animation: zzz 3.6s ease-in-out infinite; }
-.cat .zzz > g:nth-child(2) { animation-delay: 1.2s; }
-.cat .zzz > g:nth-child(3) { animation-delay: 2.4s; }
 
-/* decorations never catch clicks; only the cat shape does */
-.cat .face, .cat .dots, .cat .zzz, .cat .ledge { pointer-events: none; }
-
-/* ---------- poses ---------- */
-.cat .pose { display: none; }
-.cat[data-pose="sit"] .pose-sit,
-.cat[data-pose="peek"] .pose-sit,
-.cat[data-pose="loaf"] .pose-loaf { display: inline; }
-
-/* center the art in the window */
-.cat .pose { transform: translateX(2px); }
-
-/* peek: only the head shows over a ledge */
-.cat[data-pose="peek"] .peek-wrap { clip-path: url(#gadse-peek-clip); }
-.cat[data-pose="peek"] .pose-sit .breathe { transform: translateY(38px); animation: none; }
-.cat[data-pose="peek"] .ledge { display: inline; }
-.cat[data-pose="peek"] .shadow { display: none; }
-.cat[data-pose="peek"] .ticks { display: none; }
-
-/* ---------- eyes ---------- */
-.cat .eye > * { display: none; }
-.cat[data-eyes="open"] .e-open,
-.cat[data-eyes="wide"] .e-wide,
-.cat[data-eyes="half"] .e-half,
-.cat[data-eyes="closed"] .e-closed,
-.cat[data-eyes="happy"] .e-happy { display: inline; }
-
-.cat .eyes {
-  transform: translate(var(--lx, 0px), var(--ly, 0px));
-  transition: transform 0.45s cubic-bezier(0.3, 0.7, 0.3, 1);
-}
-.cat .eye { transform-box: fill-box; transform-origin: center; transition: transform 0.07s; }
-.cat.blink .eye { transform: scaleY(0.08); }
-
-.cat[data-eyes="happy"] .blush { opacity: 1; }
-
-/* ---------- life: breathing, tail, ears ---------- */
-.cat .breathe, .cat .tail, .cat .ear-r-wrap, .cat .pop-wrap, .cat .dangle, .cat .purr-wrap {
-  transform-box: view-box;
-}
-.cat .breathe { transform-origin: 120px 188px; animation: breathe 3.4s ease-in-out infinite; }
-.cat .pose-sit .tail { transform-origin: 172px 184px; animation: sway 5s ease-in-out infinite; }
-.cat .pose-loaf .tail { transform-origin: 197px 150px; animation: sway 6s ease-in-out infinite; transition: transform 1.2s ease-in-out; }
-.cat.sleeping .pose-loaf .tail { transform: rotate(-62deg) translate(-2px, 10px); }
-.cat .pose-sit .ear-r-wrap { transform-origin: 144px 66px; }
-.cat .pose-loaf .ear-r-wrap { transform-origin: 106px 124px; }
-.cat.twitch .ear-r-wrap { animation: twitch 0.42s ease-in-out; }
-.cat.swish .tail { animation: swish 0.9s ease-in-out; }
-
-/* dreamy: gaze upward, slight head tilt, thinking dots appear one after another */
-.cat .pose-sit .breathe > * { transition: transform 0.9s ease-in-out; transform-box: view-box; transform-origin: 120px 188px; }
-.cat.dreamy .pose-sit .breathe > * { transform: rotate(-3deg); }
-.cat.dreamy .dots circle { animation: dot 3s ease-in-out infinite; }
-.cat.dreamy .dots circle:nth-child(2) { animation-delay: 0.4s; }
-.cat.dreamy .dots circle:nth-child(3) { animation-delay: 0.8s; }
-
-/* sleeping */
-.cat.sleeping .zzz { display: inline; }
-.cat.sleeping .breathe { animation-duration: 5.5s; animation-name: breathe-deep; }
-.cat.sleeping .tail { animation: none; }
-
-/* petted: purr wiggle */
-.cat .purr-wrap { transform-origin: 120px 188px; }
-.cat.purr .purr-wrap { animation: purr 0.12s linear infinite; }
-
-/* picked up: dangle from the scruff */
-.cat .dangle { transform-origin: 120px 40px; }
-.cat.held .dangle { animation: dangle 1s ease-in-out infinite; }
-.cat.held .shadow { opacity: 0.35; }
-
-/* pose change: soft squash so poses never hard-cut */
-.cat .pop-wrap { transform-origin: 120px 190px; }
-.cat.pop .pop-wrap { animation: pop 0.42s cubic-bezier(0.3, 1.4, 0.5, 1); }
-
-/* ---------- hearts ---------- */
-#fx { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
-.heart { position: absolute; width: 18px; height: 16px; animation: floatup 1.6s ease-out forwards; }
+/* hearts */
+#fx { position: absolute; inset: 0; pointer-events: none; overflow: visible; z-index: 2; }
+.heart { position: absolute; width: 16px; height: 14px; animation: floatup 1.7s ease-out forwards; }
 .heart svg { width: 100%; height: 100%; overflow: visible; }
 .heart path { fill: var(--pink); }
 
-/* ---------- keyframes ---------- */
-@keyframes breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.008, 1.022); } }
-@keyframes breathe-deep { 0%, 100% { transform: scale(1, 1); } 45% { transform: scale(1.015, 1.045); } }
-@keyframes sway { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-5deg); } }
-@keyframes swish { 0%, 100% { transform: rotate(0deg); } 30% { transform: rotate(-14deg); } 65% { transform: rotate(6deg); } }
-@keyframes twitch { 0%, 100% { transform: rotate(0deg); } 30% { transform: rotate(14deg); } 60% { transform: rotate(-4deg); } }
-@keyframes purr { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(0.7px); } }
-@keyframes dangle { 0%, 100% { transform: rotate(-5deg) translateY(-4px); } 50% { transform: rotate(5deg) translateY(-4px); } }
-@keyframes pop { 0% { transform: scale(1.1, 0.86); } 55% { transform: scale(0.97, 1.04); } 100% { transform: scale(1, 1); } }
-@keyframes dot { 0%, 10% { opacity: 0; transform: translateY(3px); } 30%, 75% { opacity: 0.95; transform: translateY(0); } 100% { opacity: 0; } }
-@keyframes zzz { 0% { opacity: 0; transform: translate(0, 6px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(6px, -12px); } }
 @keyframes floatup {
   0% { opacity: 0; transform: translateY(0) scale(0.5); }
   20% { opacity: 1; transform: translateY(-6px) scale(1.1); }
-  100% { opacity: 0; transform: translateY(-56px) scale(0.9) rotate(var(--rot, 0deg)); }
+  100% { opacity: 0; transform: translateY(-54px) scale(0.9) rotate(var(--rot, 0deg)); }
 }

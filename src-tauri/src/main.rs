@@ -101,58 +101,37 @@ fn attach_to_desktop(window: &WebviewWindow, on_desktop: bool) {
     let _ = window.set_always_on_bottom(on_desktop);
 }
 
+fn set_on_top(app: &AppHandle, on_top: bool) {
+    let mut settings = load_settings(app);
+    settings.always_on_top = on_top;
+    apply_layer(app, on_top);
+    save_settings(app, &settings);
+}
+
+fn set_autostart(app: &AppHandle, enabled: bool) {
+    let autolaunch = app.autolaunch();
+    let _ = if enabled { autolaunch.enable() } else { autolaunch.disable() };
+}
+
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let settings = load_settings(app);
     let autostart_enabled = app.autolaunch().is_enabled().unwrap_or(false);
 
-    let on_top = CheckMenuItem::with_id(
-        app,
-        "on_top",
-        "Always on top",
-        true,
-        settings.always_on_top,
-        None::<&str>,
-    )?;
-    let autostart = CheckMenuItem::with_id(
-        app,
-        "autostart",
-        "Start with computer",
-        true,
-        autostart_enabled,
-        None::<&str>,
-    )?;
+    let on_top = CheckMenuItem::with_id(app, "on_top", "Always on top", true, settings.always_on_top, None::<&str>)?;
+    let autostart = CheckMenuItem::with_id(app, "autostart", "Start with computer", true, autostart_enabled, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Gadse", true, None::<&str>)?;
 
-    Menu::with_items(
-        app,
-        &[
-            &on_top,
-            &autostart,
-            &PredefinedMenuItem::separator(app)?,
-            &quit,
-        ],
-    )
+    Menu::with_items(app, &[&on_top, &autostart, &PredefinedMenuItem::separator(app)?, &quit])
 }
 
 fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
     match event.id().as_ref() {
-        "on_top" => {
-            let mut settings = load_settings(app);
-            settings.always_on_top = !settings.always_on_top;
-            apply_layer(app, settings.always_on_top);
-            save_settings(app, &settings);
-        }
-        "autostart" => {
-            let autolaunch = app.autolaunch();
-            let _ = if autolaunch.is_enabled().unwrap_or(false) {
-                autolaunch.disable()
-            } else {
-                autolaunch.enable()
-            };
-        }
+        "on_top" => set_on_top(app, !load_settings(app).always_on_top),
+        "autostart" => set_autostart(app, !app.autolaunch().is_enabled().unwrap_or(false)),
         "quit" => app.exit(0),
         _ => {}
     }
+    let _ = app.emit("settings-changed", ());
 }
 
 /// Called from the cat on right-click: shows the settings menu at the cursor.
@@ -163,6 +142,48 @@ fn show_menu(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     window.popup_menu(&menu).map_err(|e| e.to_string())
 }
 
+// ---------------------------------------------------------------------------
+// Dev mode: start with `--dev` (or GADSE_DEV=1) to get a dev panel window with
+// all settings, triggers for every state and live stats.
+// ---------------------------------------------------------------------------
+fn dev_mode() -> bool {
+    std::env::args().any(|a| a == "--dev") || std::env::var("GADSE_DEV").map(|v| v == "1").unwrap_or(false)
+}
+
+#[tauri::command]
+fn is_dev() -> bool {
+    dev_mode()
+}
+
+#[derive(Serialize)]
+struct SettingsView {
+    always_on_top: bool,
+    autostart: bool,
+}
+
+#[tauri::command]
+fn get_settings(app: AppHandle) -> SettingsView {
+    SettingsView {
+        always_on_top: load_settings(&app).always_on_top,
+        autostart: app.autolaunch().is_enabled().unwrap_or(false),
+    }
+}
+
+#[tauri::command]
+fn set_setting(app: AppHandle, key: String, value: bool) {
+    match key.as_str() {
+        "always_on_top" => set_on_top(&app, value),
+        "autostart" => set_autostart(&app, value),
+        _ => {}
+    }
+    let _ = app.emit("settings-changed", ());
+}
+
+#[tauri::command]
+fn quit(app: AppHandle) {
+    app.exit(0);
+}
+
 fn main() {
     tauri::Builder::default()
         // Must be registered first: launching the app a second time just calls the cat home.
@@ -170,12 +191,14 @@ fn main() {
             let _ = app.emit("reset-position", ());
         }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
-        .invoke_handler(tauri::generate_handler![show_menu])
+        .invoke_handler(tauri::generate_handler![show_menu, is_dev, get_settings, set_setting, quit])
         .on_menu_event(handle_menu_event)
         .setup(|app| {
-            // macOS: no Dock icon, the cat is the whole app.
+            // macOS: no Dock icon, the cat is the whole app (unless the dev panel is open).
             #[cfg(target_os = "macos")]
-            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            if !dev_mode() {
+                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            }
 
             let handle = app.handle().clone();
             apply_layer(&handle, load_settings(&handle).always_on_top);
@@ -191,6 +214,14 @@ fn main() {
                         }
                     }
                 });
+            }
+
+            if dev_mode() {
+                tauri::WebviewWindowBuilder::new(app, "dev", tauri::WebviewUrl::App("dev.html".into()))
+                    .title("Gadse – dev")
+                    .inner_size(330.0, 640.0)
+                    .min_inner_size(280.0, 300.0)
+                    .build()?;
             }
             Ok(())
         })

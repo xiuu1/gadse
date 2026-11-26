@@ -6,6 +6,7 @@
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",
+    "dev:panel": "tauri dev -- -- --dev",
     "build": "tauri build"
   },
   "devDependencies": {

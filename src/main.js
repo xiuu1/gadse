@@ -1,293 +1,427 @@
-// Gadse – behaviour. The artwork lives in cat.js; the Rust side handles the
-// settings menu and autostart. Also runs in a plain browser for previewing
-// (window movement is then simply skipped).
+// Gadse – behaviour ("the brain"). The rigged artwork lives in cat.js; the Rust
+// side handles the settings menu and autostart. Also runs in a plain browser for
+// previewing (dragging then moves the cat inside the page instead of the window).
 const TAURI = window.__TAURI__;
 const win = TAURI ? TAURI.window.getCurrentWindow() : null;
 
 const stage = document.getElementById("stage");
 const fx = document.getElementById("fx");
-const cat = GadseArt.createCat(stage);
+const cat = GadseRig.create(stage);
+const svg = cat.el;
 
 const rand = (a, b) => a + Math.random() * (b - a);
-const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
 // ---------------------------------------------------------------------------
 // Mood: two hidden values that drive what she does (see DESIGN.md).
 // ---------------------------------------------------------------------------
-const mood = {
-  energy: 0.85, // drains while awake, refills while sleeping
-  affection: 0.5, // rises when petted, slowly fades
-};
+const mood = { energy: 0.85, affection: 0.5 };
 
-// mode: "awake" (sitting) | "lying" | "sleeping" | "held"
-let mode = "awake";
-let busyUntil = 0; // an idle action is playing until this time
-let wakeGraceUntil = 0; // don't fall asleep right after being woken up
-let lastPet = 0;
+let sleeping = false;
+let held = false;
+let emotionUntil = 0; // current emotion lasts until…
+let lockedUntil = 0; // an interaction owns the cat until…
+let wakeGraceUntil = 0; // don't get sleepy right after waking up
+let lastEmotion = "neutral";
 
-// Every action gets an id; starting a new one cancels whatever was running.
-let actionId = 0;
-const newAction = () => ++actionId;
-const wait = (ms, id) =>
-  new Promise((resolve, reject) =>
-    setTimeout(() => (id === actionId ? resolve() : reject("cancelled")), ms),
-  );
-const run = (fn) => fn(newAction()).catch(() => {});
+function feel(name, ms, overrides) {
+  cat.setEmotion(name, overrides);
+  lastEmotion = name;
+  emotionUntil = Date.now() + ms;
+}
+
+// pick the next emotion; weights depend on mood and pose
+function chooseEmotion() {
+  const { energy, affection } = mood;
+  const loaf = cat.pose === "loaf";
+  const w = {
+    neutral: 3,
+    stare: 1.6,
+    playful: energy > 0.55 ? (loaf ? 0.4 : 1) + affection * 2 : 0,
+    tired: energy < 0.5 ? 3 : 0.2,
+    sad: affection < 0.3 ? 3 : 0,
+  };
+  if (lastEmotion !== "neutral") w[lastEmotion] = 0; // no repeats (except calm)
+  const total = Object.values(w).reduce((a, b) => a + b, 0);
+  let r = Math.random() * total;
+  for (const [name, weight] of Object.entries(w)) if ((r -= weight) < 0) return name;
+  return "neutral";
+}
+
+function brainTick() {
+  const now = Date.now();
+  mood.energy = clamp01(mood.energy + (sleeping ? 1 / 150 : -1 / 480));
+  mood.affection = clamp01(mood.affection - 1 / 1200);
+
+  if (held || brainPaused || now < lockedUntil) return;
+
+  if (sleeping) {
+    if (mood.energy >= 1) wakeUp(false);
+    return;
+  }
+  if (now < emotionUntil) return;
+
+  const sleepy = now > wakeGraceUntil;
+  if (cat.pose === "loaf" && mood.energy < 0.28 && sleepy) return fallAsleep();
+  if (cat.pose === "sit" && mood.energy < 0.42 && sleepy && Math.random() < 0.5) {
+    cat.setPose("loaf");
+    return feel("tired", rand(6000, 10000));
+  }
+  if (cat.pose === "loaf" && mood.energy > 0.65 && Math.random() < 0.3) {
+    cat.setPose("sit");
+    return feel("neutral", rand(3000, 6000));
+  }
+
+  const next = chooseEmotion();
+  feel(next, next === "neutral" ? rand(4000, 9000) : rand(6000, 14000));
+}
+
+function fallAsleep() {
+  feel("tired", 2500);
+  lockedUntil = Date.now() + 2500;
+  setTimeout(() => {
+    if (held || cat.pose !== "loaf") return;
+    sleeping = true;
+    cat.setEmotion("sleep");
+  }, 2500);
+}
+
+function wakeUp(startled) {
+  sleeping = false;
+  wakeGraceUntil = Date.now() + 90_000;
+  if (startled) {
+    feel("startled", 900);
+    lockedUntil = Date.now() + 900;
+    setTimeout(() => {
+      cat.setPose("sit");
+      feel("neutral", 4000);
+    }, 650);
+  } else {
+    feel("tired", 2500);
+    lockedUntil = Date.now() + 2500;
+    setTimeout(() => {
+      cat.setPose("sit");
+      feel("neutral", 4000);
+    }, 2200);
+  }
+}
 
 // ---------------------------------------------------------------------------
-// Low-level art controls
+// Petting
 // ---------------------------------------------------------------------------
-function setPose(pose) {
-  if (cat.dataset.pose === pose) return;
-  cat.dataset.pose = pose;
-  cat.classList.remove("pop");
-  void cat.getBoundingClientRect(); // restart the squash animation
-  cat.classList.add("pop");
-}
-cat.addEventListener("animationend", (e) => {
-  if (e.animationName === "pop") cat.classList.remove("pop");
-});
-
-const setEyes = (eyes) => (cat.dataset.eyes = eyes);
-function look(x = 0, y = 0) {
-  cat.style.setProperty("--lx", `${x}px`);
-  cat.style.setProperty("--ly", `${y}px`);
-}
-function flash(cls, ms) {
-  cat.classList.remove(cls);
-  void cat.getBoundingClientRect();
-  cat.classList.add(cls);
-  setTimeout(() => cat.classList.remove(cls), ms);
-}
-
 function spawnHeart() {
+  const a = cat.anchor();
+  const k = window.innerWidth / 240; // viewBox → CSS px
   const h = document.createElement("div");
   h.className = "heart";
   h.innerHTML = `<svg viewBox="0 0 20 18"><path d="M10 16 C 3 11, 0 7, 2.5 3.5 C 5 0.5, 8.5 1.5, 10 4.5 C 11.5 1.5, 15 0.5, 17.5 3.5 C 20 7, 17 11, 10 16 Z"/></svg>`;
-  const pose = cat.dataset.pose;
-  h.style.left = `${(pose === "loaf" ? 80 : 95) + rand(-14, 34)}px`;
-  h.style.top = `${(pose === "loaf" ? 80 : 30) + rand(-6, 10)}px`;
+  h.style.left = `${(a.x + rand(-30, 22)) * k}px`;
+  h.style.top = `${(a.y + rand(-4, 14)) * k}px`;
   h.style.animationDelay = `${rand(0, 0.3)}s`;
   h.style.setProperty("--rot", `${rand(-20, 20)}deg`);
   fx.appendChild(h);
-  setTimeout(() => h.remove(), 2200);
+  setTimeout(() => h.remove(), 2300);
 }
 
-// ---------------------------------------------------------------------------
-// Blinking (whenever the eyes are open and nothing else is going on)
-// ---------------------------------------------------------------------------
-(async function blinkLoop() {
-  for (;;) {
-    await new Promise((r) => setTimeout(r, rand(2200, 6000)));
-    if (cat.dataset.eyes !== "open" || mode === "held") continue;
-    flash("blink", 150);
-    if (Math.random() < 0.2) {
-      await new Promise((r) => setTimeout(r, 260));
-      flash("blink", 130);
-    }
-  }
-})();
-
-// ---------------------------------------------------------------------------
-// Idle actions
-// ---------------------------------------------------------------------------
-async function lookAround(id) {
-  const glances = Math.floor(rand(1, 4));
-  for (let i = 0; i < glances; i++) {
-    look(pick([-4, -3, 3, 4]), pick([-1, 0, 1]));
-    await wait(rand(700, 1600), id);
-  }
-  look(0, 0);
-}
-
-async function dreamy(id) {
-  look(pick([-3, 3]), -4);
-  cat.classList.add("dreamy");
-  try {
-    await wait(rand(4500, 8000), id);
-  } finally {
-    cat.classList.remove("dreamy");
-    look(0, 0);
-  }
-}
-
-async function lieDown(id) {
-  mode = "lying";
-  look(0, 0);
-  setEyes("half");
-  await wait(500, id);
-  setPose("loaf");
-  await wait(400, id);
-  setEyes("open");
-}
-
-async function fallAsleep(id) {
-  mode = "sleeping";
-  look(0, 0);
-  setEyes("half");
-  await wait(rand(1800, 3000), id);
-  setEyes("closed");
-  cat.classList.add("sleeping");
-}
-
-async function wakeUp(id, startled) {
-  cat.classList.remove("sleeping");
-  wakeGraceUntil = Date.now() + 90_000;
-  if (startled) {
-    setEyes("wide");
-    await wait(450, id);
-  } else {
-    setEyes("half");
-    await wait(1200, id);
-  }
-  setEyes("open");
-  await wait(300, id);
-  setPose("sit");
-  mode = "awake";
-}
-
-async function sitUp(id) {
-  setPose("sit");
-  mode = "awake";
-  setEyes("open");
-  await wait(300, id);
-}
-
-// ---------------------------------------------------------------------------
-// The brain: once per second, update mood and maybe start something new.
-// ---------------------------------------------------------------------------
-function brainTick() {
-  const now = Date.now();
-  if (mode === "sleeping") mood.energy = clamp01(mood.energy + 1 / 150);
-  else mood.energy = clamp01(mood.energy - 1 / 420);
-  mood.affection = clamp01(mood.affection - 1 / 900);
-
-  if (mode === "held" || now < busyUntil) return;
-
-  if (mode === "sleeping") {
-    if (mood.energy >= 1) run((id) => wakeUp(id, false));
-    return;
-  }
-
-  const sleepy = mood.energy < 0.35 && now > wakeGraceUntil;
-
-  if (mode === "lying") {
-    if (sleepy || mood.energy < 0.2) run(fallAsleep);
-    else if (mood.energy > 0.7 && Math.random() < 1 / 40) run(sitUp);
-    else if (Math.random() < 1 / 6) startIdle(pick([lookAround, twitch, swish]));
-    return;
-  }
-
-  // awake & sitting
-  if (mood.energy < 0.5 && now > wakeGraceUntil && Math.random() < 1 / 12) {
-    run(lieDown);
-    busyUntil = now + 6000;
-    return;
-  }
-  if (Math.random() < 1 / 4) {
-    const content = mood.affection > 0.6;
-    startIdle(
-      pick([
-        lookAround,
-        lookAround,
-        twitch,
-        swish,
-        dreamy,
-        ...(content ? [dreamy, dreamy] : []),
-      ]),
-    );
-  }
-}
-
-const twitch = async () => flash("twitch", 450);
-const swish = async () => flash("swish", 950);
-
-function startIdle(action) {
-  busyUntil = Date.now() + 12000; // upper bound; shortened when the action ends
-  run(async (id) => {
-    await action(id);
-    busyUntil = Date.now() + rand(1500, 4000);
-  });
-}
-
-// ---------------------------------------------------------------------------
-// Interaction: click = pet (or wake), drag = pick up, right-click = settings
-// ---------------------------------------------------------------------------
-function pet() {
-  lastPet = Date.now();
+function pet(clientX) {
   mood.affection = clamp01(mood.affection + 0.12);
-  busyUntil = Date.now() + 2500;
+  if (sleeping) return wakeUp(true);
 
-  if (mode === "sleeping") {
-    run((id) => wakeUp(id, true));
-    return;
-  }
-
-  run(async (id) => {
-    cat.classList.remove("dreamy");
-    look(0, 0);
-    setEyes("happy");
-    cat.classList.add("purr");
-    flash("pop", 420);
-    const n = Math.random() < 0.5 ? 1 : 2;
-    for (let i = 0; i < n; i++) spawnHeart();
-    try {
-      await wait(1800, id);
-    } finally {
-      cat.classList.remove("purr");
-      if (cat.dataset.eyes === "happy") setEyes("open");
-    }
-  });
+  // lean into the hand: tilt toward the side that was clicked
+  const side = clientX < window.innerWidth / 2 ? -1 : 1;
+  feel("happy", 1900, { tilt: 10 * side });
+  lockedUntil = Date.now() + 1900;
+  cat.bump(0.6);
+  const n = Math.random() < 0.5 ? 1 : 2;
+  for (let i = 0; i < n; i++) spawnHeart();
 }
 
+// ---------------------------------------------------------------------------
+// Dragging: the cat dangles from the scruff and reacts to how fast you move her
+// ---------------------------------------------------------------------------
 let press = null;
+let wasSleeping = false;
+
+function startHeld() {
+  held = true;
+  wasSleeping = sleeping;
+  sleeping = false;
+  svg.classList.add("held");
+  cat.setPose("sit");
+  cat.setEmotion("held");
+  cat.setHeld(true);
+}
+
+function endHeld() {
+  held = false;
+  svg.classList.remove("held");
+  cat.setVelocity(0, 0);
+  cat.setHeld(false);
+  if (wasSleeping) wakeGraceUntil = Date.now() + 90_000;
+  feel("startled", 700);
+  lockedUntil = Date.now() + 700;
+  setTimeout(() => feel("neutral", 4000), 700);
+}
+
+// ---------------------------------------------------------------------------
+// Our own drag (instead of the OS window drag): we capture the pointer, move the
+// window ourselves and therefore know exactly how fast she moves and when she is
+// let go.
+//
+// The window never resizes (that flickers): it is permanently PAD larger than the
+// cat on every side so swinging parts always fit, and everything outside the cat
+// is click-through (see the hover loop below).
+// ---------------------------------------------------------------------------
+const PAD = 110; // must match tauri.conf.json: 240 + 2*PAD by 256 + 2*PAD
+if (win) {
+  stage.style.left = `${PAD}px`;
+  stage.style.top = `${PAD}px`;
+}
+
+const mover = win
+  ? {
+      x: 0, y: 0, // window position (logical px)
+      async begin() {
+        const s = await win.scaleFactor();
+        const p = await win.outerPosition();
+        this.x = p.x / s;
+        this.y = p.y / s;
+      },
+      async grow() {},
+      async shrink() {
+        await this.idle();
+        refreshWindowInfo();
+      },
+      // position updates are coalesced: never more than one in flight
+      pending: null, busy: false,
+      moveTo(x, y) {
+        this.pending = [x, y];
+        if (!this.busy) this.flush();
+      },
+      async flush() {
+        this.busy = true;
+        while (this.pending) {
+          const [x, y] = this.pending;
+          this.pending = null;
+          await win.setPosition(new TAURI.dpi.LogicalPosition(x, y));
+        }
+        this.busy = false;
+      },
+      async idle() {
+        while (this.busy) await new Promise((r) => setTimeout(r, 10));
+      },
+    }
+  : {
+      // browser preview: move the stage inside the page
+      x: 0, y: 0,
+      async begin() { this.x = stage.offsetLeft; this.y = stage.offsetTop; },
+      async grow() {},
+      async shrink() {},
+      moveTo(x, y) { stage.style.left = `${x}px`; stage.style.top = `${y}px`; },
+      async idle() {},
+    };
+
+// ---------------------------------------------------------------------------
+// Click-through: the big transparent window must not block clicks on whatever
+// is underneath. ~30 times a second we check whether the cursor is over the cat
+// herself; only then does the window accept the mouse.
+// ---------------------------------------------------------------------------
+const winInfo = { x: 0, y: 0, scale: 1 };
+async function refreshWindowInfo() {
+  if (!win) return;
+  winInfo.scale = await win.scaleFactor();
+  const p = await win.outerPosition();
+  winInfo.x = p.x;
+  winInfo.y = p.y;
+}
+
+let ignoring = null;
+function setIgnore(v) {
+  if (ignoring === v) return;
+  ignoring = v;
+  win.setIgnoreCursorEvents(v);
+}
+
+function overCat(x, y) {
+  if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) return false;
+  const el = document.elementFromPoint(x, y);
+  return !!(el && el.closest && el.closest(".cat .rig"));
+}
+
+async function hoverLoop() {
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 33));
+    if (drag || press) {
+      setIgnore(false);
+      continue;
+    }
+    try {
+      const c = await TAURI.window.cursorPosition();
+      const x = (c.x - winInfo.x) / winInfo.scale;
+      const y = (c.y - winInfo.y) / winInfo.scale;
+      setIgnore(!overCat(x, y));
+    } catch {
+      setIgnore(false);
+    }
+  }
+}
+
+// velocity from pointer movement — smoothed, decays when the hand rests
+const motion = { x: 0, y: 0, vx: 0, vy: 0, t: 0 };
+function trackMotion(x, y) {
+  const now = performance.now();
+  if (motion.t) {
+    const dt = Math.max(8, now - motion.t) / 1000;
+    motion.vx += ((x - motion.x) / dt - motion.vx) * 0.4;
+    motion.vy += ((y - motion.y) / dt - motion.vy) * 0.4;
+  }
+  motion.x = x; motion.y = y; motion.t = now;
+}
+setInterval(() => {
+  if (!held) return;
+  if (performance.now() - motion.t > 50) {
+    motion.vx *= 0.55;
+    motion.vy *= 0.55;
+  }
+  cat.setVelocity(motion.vx, motion.vy);
+}, 30);
+
+let drag = null; // { sx, sy, wx, wy, ready }
 
 // Pointer events on an SVG only fire on painted shapes, so the transparent
 // parts of the window never react.
-cat.addEventListener("pointerdown", (e) => {
+svg.addEventListener("pointerdown", (e) => {
   if (e.button !== 0) return;
   press = { x: e.screenX, y: e.screenY };
+  svg.setPointerCapture(e.pointerId); // keep receiving moves outside the window
+  mover.begin();
 });
 
-window.addEventListener("pointermove", async (e) => {
-  if (!press || !win) return;
-  if (Math.hypot(e.screenX - press.x, e.screenY - press.y) < 5) return;
+svg.addEventListener("pointermove", async (e) => {
+  if (drag) {
+    trackMotion(e.screenX, e.screenY);
+    if (drag.ready) mover.moveTo(drag.wx + e.screenX - drag.sx, drag.wy + e.screenY - drag.sy);
+    return;
+  }
+  if (!press || Math.hypot(e.screenX - press.x, e.screenY - press.y) < 5) return;
+
+  // start of a drag
+  drag = { sx: press.x, sy: press.y, ready: false };
   press = null;
-  const before = mode;
-  newAction();
-  mode = "held";
-  cat.classList.remove("sleeping", "dreamy", "purr");
-  look(0, 0);
-  setPose("sit");
-  setEyes("wide");
-  cat.classList.add("held");
-  try {
-    await win.startDragging();
-  } finally {
-    await new Promise((r) => setTimeout(r, 300));
-    cat.classList.remove("held");
-    flash("pop", 420);
-    setEyes("open");
-    mode = "awake";
-    if (before === "sleeping") wakeGraceUntil = Date.now() + 90_000;
-    busyUntil = Date.now() + 2000;
-  }
+  motion.t = 0;
+  trackMotion(e.screenX, e.screenY);
+  startHeld();
+  const d = drag;
+  d.growing = (async () => {
+    await mover.begin();
+    await mover.grow();
+    d.wx = mover.x;
+    d.wy = mover.y;
+  })();
+  await d.growing;
+  if (drag !== d) return; // released while we were growing
+  d.ready = true;
+  mover.moveTo(d.wx + motion.x - d.sx, d.wy + motion.y - d.sy);
 });
 
-window.addEventListener("pointerup", () => {
-  if (press) {
+async function release(e) {
+  if (drag) {
+    const d = drag;
+    drag = null;
+    await d.growing;
+    await mover.idle();
+    mover.x = d.wx + motion.x - d.sx;
+    mover.y = d.wy + motion.y - d.sy;
+    endHeld();
+    await mover.shrink();
+  } else if (press && e.type === "pointerup") {
     press = null;
-    pet();
+    pet(e.clientX);
   }
-});
+  press = null;
+}
+svg.addEventListener("pointerup", release);
+svg.addEventListener("lostpointercapture", release);
+svg.addEventListener("pointercancel", release);
 
 document.addEventListener("contextmenu", (e) => e.preventDefault());
-cat.addEventListener("contextmenu", (e) => {
+svg.addEventListener("contextmenu", (e) => {
   e.preventDefault();
   press = null;
   if (TAURI) TAURI.core.invoke("show_menu");
 });
+
+// ---------------------------------------------------------------------------
+// Dev menu (debug builds): trigger any state from the right-click menu.
+// Triggering something pauses the brain so the state stays put; use
+// "Resume brain" to let her decide on her own again.
+// ---------------------------------------------------------------------------
+let brainPaused = false;
+
+function devCommand(cmd) {
+  const [kind, arg] = cmd.split(":");
+  const hold = () => { brainPaused = true; lockedUntil = 0; };
+  switch (kind) {
+    case "emotion":
+      hold();
+      sleeping = false;
+      cat.setEmotion(arg);
+      break;
+    case "pose":
+      hold();
+      sleeping = false;
+      cat.setPose(arg);
+      cat.setEmotion("neutral");
+      break;
+    case "sleep":
+      hold();
+      cat.setPose("loaf");
+      sleeping = true;
+      cat.setEmotion("sleep");
+      break;
+    case "wake":
+      brainPaused = false;
+      wakeUp(true);
+      break;
+    case "pet":
+      brainPaused = false;
+      pet(window.innerWidth * (Math.random() < 0.5 ? 0.3 : 0.7));
+      break;
+    case "energy":
+      mood.energy = clamp01(Number(arg));
+      break;
+    case "affection":
+      mood.affection = clamp01(Number(arg));
+      break;
+    case "pause":
+      brainPaused = !brainPaused;
+      break;
+    case "resume":
+      brainPaused = false;
+      emotionUntil = 0;
+      break;
+    case "home":
+      goHome();
+      break;
+  }
+}
+
+// stream stats to the dev panel (only when started with --dev)
+function startStats() {
+  setInterval(() => {
+    TAURI.event.emit("stats", {
+      pose: cat.pose,
+      emotion: cat.emotion,
+      sleeping,
+      held,
+      paused: brainPaused,
+      next: (Math.max(emotionUntil, lockedUntil) - Date.now()) / 1000,
+      energy: mood.energy,
+      affection: mood.affection,
+      params: cat.params(),
+    });
+  }, 200);
+}
 
 // ---------------------------------------------------------------------------
 // Window placement
@@ -305,12 +439,11 @@ async function goHome() {
   if (!win) return;
   const a = await screenArea();
   if (!a) return;
-  // derive from the page size so it's right even while display scaling settles
-  const w = Math.round(window.innerWidth * a.scale);
-  const h = Math.round(window.innerHeight * a.scale);
-  const x = Math.round(a.x + a.w - w - 60 * a.scale);
-  const y = Math.round(a.y + a.h - h);
+  // the cat's box sits bottom-right; the transparent padding may hang off-screen
+  const x = Math.round(a.x + a.w - (PAD + 240 + 60) * a.scale);
+  const y = Math.round(a.y + a.h - (PAD + 250) * a.scale);
   await win.setPosition(new TAURI.dpi.PhysicalPosition(x, y));
+  await refreshWindowInfo();
 }
 
 // ---------------------------------------------------------------------------
@@ -319,11 +452,16 @@ async function goHome() {
 (async () => {
   if (win) {
     TAURI.event.listen("reset-position", goHome);
+    TAURI.event.listen("dev", (e) => devCommand(e.payload));
     await goHome();
     await win.show();
+    hoverLoop();
+    if (await TAURI.core.invoke("is_dev")) startStats();
+    setInterval(() => { if (!drag) refreshWindowInfo(); }, 2000);
   }
+  feel("neutral", 3000);
   setInterval(brainTick, 1000);
 })();
 
-// handy for previewing in a browser: GadseDebug.mood.energy = 0.2 etc.
-window.GadseDebug = { mood, cat, pet, get mode() { return mode; } };
+// handy for previewing: GadseDebug.cat.setEmotion("sad"), GadseDebug.mood.energy = 0.2
+window.GadseDebug = { mood, cat, dev: devCommand, get sleeping() { return sleeping; } };

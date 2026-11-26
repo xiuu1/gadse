@@ -16,9 +16,19 @@ Requires Node.js, Rust and the Visual Studio C++ Build Tools.
 
 ```
 npm install
-npm run dev      # run with live reload
-npm run build    # build the installer (src-tauri/target/release/bundle/nsis)
+npm run dev        # run with live reload
+npm run dev:panel  # same, plus the dev panel
+npm run build      # build the installer (src-tauri/target/release/bundle/nsis)
 ```
+
+### Dev panel
+
+Start the app with `--dev` (or set `GADSE_DEV=1`) to open a small dev window next to the cat.
+It has all settings, buttons to trigger every emotion, pose and action, sliders for energy and
+affection, and live stats (mood, current emotion, time to the next decision, rig parameters).
+Triggering something pauses the cat's own decisions until you press **Resume**.
+
+The emotion sheet at `design/sheet.html` (served by `node tools/serve.mjs`) shows every state side by side.
 
 ## Builds
 
