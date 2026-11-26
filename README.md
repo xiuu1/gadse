@@ -4,11 +4,11 @@ A small chunky desktop cat for Windows and macOS.
 
 - **Click** the cat to pet it, **drag** it to move it around.
 - It blinks, wanders around and falls asleep when ignored.
-- Tray / menu bar icon:
-  - **Call cat home**: brings the cat back to the bottom-right corner
+- **Right-click** the cat for settings:
   - **Always on top**: on = above all windows, off = stays on the desktop behind your windows
   - **Start with computer**: autostart on login
-  - **Quit**
+  - **Quit Gadse**
+- Lost the cat? Start the app again and it walks back to the bottom-right corner.
 
 ## Development (Windows)
 

@@ -3,6 +3,7 @@
 const { getCurrentWindow, currentMonitor, primaryMonitor } = window.__TAURI__.window;
 const { PhysicalPosition } = window.__TAURI__.dpi;
 const { listen } = window.__TAURI__.event;
+const { invoke } = window.__TAURI__.core;
 
 const win = getCurrentWindow();
 const cat = document.getElementById("cat");
@@ -199,6 +200,14 @@ window.addEventListener("pointerup", () => {
 
 window.addEventListener("blur", () => cat.classList.remove("held"));
 document.addEventListener("contextmenu", (e) => e.preventDefault());
+
+// Right-click on the cat opens the settings menu (built natively on the Rust side).
+cat.addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  press = null;
+  interact();
+  invoke("show_menu");
+});
 
 // ---------- start ----------
 (async () => {

@@ -5,9 +5,8 @@ use std::{fs, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 use tauri::{
-    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
-    tray::TrayIconBuilder,
-    AppHandle, Emitter, Manager,
+    menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem},
+    AppHandle, Emitter, Manager, WebviewWindow, Wry,
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
@@ -16,7 +15,7 @@ use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
 struct Settings {
-    /// true = cat floats above all windows, false = cat stays on the desktop (below all windows)
+    /// true = cat floats above all windows, false = cat stays on the desktop (other windows cover it)
     always_on_top: bool,
 }
 
@@ -51,17 +50,117 @@ fn save_settings(app: &AppHandle, settings: &Settings) {
     }
 }
 
-/// Puts the cat window on the top layer or on the desktop layer.
+/// Puts the cat window on the top layer, or on the desktop layer (below all
+/// other windows, but still visible on the desktop and after "Show desktop").
 fn apply_layer(app: &AppHandle, always_on_top: bool) {
     if let Some(window) = app.get_webview_window("main") {
-        if always_on_top {
-            let _ = window.set_always_on_bottom(false);
-            let _ = window.set_always_on_top(true);
+        let _ = window.set_always_on_top(always_on_top);
+        attach_to_desktop(&window, !always_on_top);
+    }
+}
+
+/// Windows: a plain bottom-most window ends up *behind* the desktop and vanishes,
+/// and "Show desktop" hides normal windows. Making the desktop (Progman) the
+/// window's owner keeps the cat just above the wallpaper and immune to Win+D.
+#[cfg(windows)]
+fn attach_to_desktop(window: &WebviewWindow, on_desktop: bool) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWLP_HWNDPARENT,
+        GWL_EXSTYLE, HWND_BOTTOM, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WS_EX_NOACTIVATE,
+    };
+    let Ok(hwnd) = window.hwnd() else { return };
+    let hwnd = hwnd.0 as windows_sys::Win32::Foundation::HWND;
+    let class: Vec<u16> = "Progman\0".encode_utf16().collect();
+    unsafe {
+        let owner = if on_desktop {
+            FindWindowW(class.as_ptr(), std::ptr::null())
         } else {
-            let _ = window.set_always_on_top(false);
-            let _ = window.set_always_on_bottom(true);
+            std::ptr::null_mut()
+        };
+        SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, owner as isize);
+
+        // Never take focus in desktop mode. Otherwise, when you close a window,
+        // Windows may activate the cat, which pops it in front of the closing animation.
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let ex = if on_desktop {
+            ex | WS_EX_NOACTIVATE as isize
+        } else {
+            ex & !(WS_EX_NOACTIVATE as isize)
+        };
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
+
+        if on_desktop {
+            SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
     }
+}
+
+/// macOS: a window level just below normal windows but above the desktop icons.
+#[cfg(not(windows))]
+fn attach_to_desktop(window: &WebviewWindow, on_desktop: bool) {
+    let _ = window.set_always_on_bottom(on_desktop);
+}
+
+fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+    let settings = load_settings(app);
+    let autostart_enabled = app.autolaunch().is_enabled().unwrap_or(false);
+
+    let on_top = CheckMenuItem::with_id(
+        app,
+        "on_top",
+        "Always on top",
+        true,
+        settings.always_on_top,
+        None::<&str>,
+    )?;
+    let autostart = CheckMenuItem::with_id(
+        app,
+        "autostart",
+        "Start with computer",
+        true,
+        autostart_enabled,
+        None::<&str>,
+    )?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Gadse", true, None::<&str>)?;
+
+    Menu::with_items(
+        app,
+        &[
+            &on_top,
+            &autostart,
+            &PredefinedMenuItem::separator(app)?,
+            &quit,
+        ],
+    )
+}
+
+fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
+    match event.id().as_ref() {
+        "on_top" => {
+            let mut settings = load_settings(app);
+            settings.always_on_top = !settings.always_on_top;
+            apply_layer(app, settings.always_on_top);
+            save_settings(app, &settings);
+        }
+        "autostart" => {
+            let autolaunch = app.autolaunch();
+            let _ = if autolaunch.is_enabled().unwrap_or(false) {
+                autolaunch.disable()
+            } else {
+                autolaunch.enable()
+            };
+        }
+        "quit" => app.exit(0),
+        _ => {}
+    }
+}
+
+/// Called from the cat on right-click: shows the settings menu at the cursor.
+/// The menu is rebuilt each time so it always shows the current state.
+#[tauri::command]
+fn show_menu(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    let menu = build_menu(&app).map_err(|e| e.to_string())?;
+    window.popup_menu(&menu).map_err(|e| e.to_string())
 }
 
 fn main() {
@@ -71,82 +170,28 @@ fn main() {
             let _ = app.emit("reset-position", ());
         }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
+        .invoke_handler(tauri::generate_handler![show_menu])
+        .on_menu_event(handle_menu_event)
         .setup(|app| {
-            // macOS: no Dock icon, the cat lives in the menu bar only.
+            // macOS: no Dock icon, the cat is the whole app.
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
             let handle = app.handle().clone();
-            let settings = load_settings(&handle);
-            apply_layer(&handle, settings.always_on_top);
+            apply_layer(&handle, load_settings(&handle).always_on_top);
 
-            let autostart_enabled = handle.autolaunch().is_enabled().unwrap_or(false);
-
-            let autostart_item = CheckMenuItem::with_id(
-                app,
-                "autostart",
-                "Start with computer",
-                true,
-                autostart_enabled,
-                None::<&str>,
-            )?;
-            let on_top_item = CheckMenuItem::with_id(
-                app,
-                "on_top",
-                "Always on top (off = desktop only)",
-                true,
-                settings.always_on_top,
-                None::<&str>,
-            )?;
-            let home_item = MenuItem::with_id(app, "home", "Call cat home", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-
-            let menu = Menu::with_items(
-                app,
-                &[
-                    &home_item,
-                    &PredefinedMenuItem::separator(app)?,
-                    &on_top_item,
-                    &autostart_item,
-                    &PredefinedMenuItem::separator(app)?,
-                    &quit_item,
-                ],
-            )?;
-
-            let autostart_ref = autostart_item.clone();
-            let on_top_ref = on_top_item.clone();
-
-            TrayIconBuilder::with_id("tray")
-                .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("Gadse")
-                .menu(&menu)
-                .on_menu_event(move |app, event| match event.id().as_ref() {
-                    "autostart" => {
-                        let autolaunch = app.autolaunch();
-                        let currently = autolaunch.is_enabled().unwrap_or(false);
-                        let _ = if currently {
-                            autolaunch.disable()
-                        } else {
-                            autolaunch.enable()
-                        };
-                        // Always show the real OS state, even if enabling failed.
-                        let _ = autostart_ref.set_checked(autolaunch.is_enabled().unwrap_or(false));
+            // Clicking the cat brings it to the front; in desktop mode, sink it back
+            // under the other windows as soon as you click somewhere else.
+            if let Some(window) = app.get_webview_window("main") {
+                let handle = handle.clone();
+                window.on_window_event(move |event| {
+                    if let tauri::WindowEvent::Focused(false) = event {
+                        if !load_settings(&handle).always_on_top {
+                            apply_layer(&handle, false);
+                        }
                     }
-                    "on_top" => {
-                        let mut settings = load_settings(app);
-                        settings.always_on_top = !settings.always_on_top;
-                        apply_layer(app, settings.always_on_top);
-                        save_settings(app, &settings);
-                        let _ = on_top_ref.set_checked(settings.always_on_top);
-                    }
-                    "home" => {
-                        let _ = app.emit("reset-position", ());
-                    }
-                    "quit" => app.exit(0),
-                    _ => {}
-                })
-                .build(app)?;
-
+                });
+            }
             Ok(())
         })
         .run(tauri::generate_context!())
