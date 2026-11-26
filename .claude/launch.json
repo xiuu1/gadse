@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "design-sheet",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["tools/serve.mjs", "5179"],
+      "port": 5179
+    }
+  ]
+}

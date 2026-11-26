@@ -13,8 +13,8 @@
       {
         "label": "main",
         "title": "Gadse",
-        "width": 216,
-        "height": 190,
+        "width": 240,
+        "height": 200,
         "transparent": true,
         "decorations": false,
         "resizable": false,
