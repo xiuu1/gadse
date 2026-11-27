@@ -66,7 +66,7 @@ function brainTick() {
   if (!brainPaused) fangTick();
   // animation frames can pause while the window is hidden: don't stay stuck mid-walk
   if (walk && performance.now() - walk.last > 3000) stopWalk();
-  if (held || brainPaused || walk || walkStarting || now < lockedUntil) return;
+  if (held || brainPaused || walk || walkStarting || outing || now < lockedUntil) return;
 
   if (sleeping) {
     if (mood.energy >= 1) wakeUp(false);
@@ -76,12 +76,28 @@ function brainTick() {
   if (Math.random() < 0.006 + 0.04 * (1 - mood.energy) ** 2 && tryYawn()) return;
   if (now < stateUntil) return;
 
+  // with a letter (in her mouth, on the floor or open) she just sits and
+  // waits, calm and content, until you've read it: no moods, no lying down,
+  // no strolls. She looks down at it on the floor now and then, and up at
+  // the note while you read.
+  const at = cat.letterAt;
+  if (at) {
+    const look = at === "floor" && Math.random() < 0.5 ? { lookY: 4, saccade: 0.3 } : at === "open" ? { lookY: noteSide === "below" ? 5 : -4, saccade: 0.2 } : {};
+    return feel("sit", rand(4000, 8000), { drift: 0.3, ...look });
+  }
+
   const sleepy = now > wakeGraceUntil;
   if (lying() && mood.energy < 0.28 && sleepy) return fallAsleep();
   if (!lying() && mood.energy < 0.42 && sleepy && Math.random() < 0.5) return feel("lie-tired", rand(6000, 10000));
   if (lying() && mood.energy > 0.65 && Math.random() < 0.3) return feel("sit", rand(3000, 6000));
+  const roam = !lying() && roamAllowed;
+  // rarely she goes off for a while and comes back with a letter
+  if (roam && mood.energy > 0.5 && now - lastOuting > OUTING_GAP && Math.random() < 0.05) {
+    startOuting();
+    return;
+  }
   // with energy to spare she sometimes goes for a little stroll
-  if (!lying() && roamAllowed && mood.energy > 0.45 && Math.random() < 0.12 + 0.2 * mood.energy) return startWalk();
+  if (roam && mood.energy > 0.45 && Math.random() < 0.12 + 0.2 * mood.energy) return startWalk();
 
   const next = chooseState();
   const calm = next === "sit" || next === "lie";
@@ -161,16 +177,22 @@ async function startWalk(style) {
     const dist = Math.min(dir > 0 ? roomR : roomL, rand(110, 420));
     if (dist < 30) return;
     leaveMarks();
-    const now = performance.now();
-    const kind = WALKS[style] ? style : chooseWalk();
-    walk = { dir, x, y: mover.y, toX: x + dir * dist, speed: (28 + 18 * mood.energy) * WALKS[kind].speed, t0: now, last: now };
-    cat.setPace(0);
-    cat.setFacing(dir);
-    feel(kind, 1e9);
-    requestAnimationFrame(walkStep);
+    beginWalk(x, mover.y, x + dir * dist, WALKS[style] ? style : chooseWalk());
   } finally {
     walkStarting = false;
   }
+}
+
+// set off from x to toX in this walking style; onArrive (optional) decides
+// what she does when she gets there (otherwise she sits down)
+function beginWalk(x, y, toX, kind, onArrive) {
+  const now = performance.now();
+  const dir = toX > x ? 1 : -1;
+  walk = { dir, x, y, toX, speed: (28 + 18 * mood.energy) * WALKS[kind].speed, t0: now, last: now, onArrive };
+  cat.setPace(0);
+  cat.setFacing(dir);
+  feel(kind, 1e9);
+  requestAnimationFrame(walkStep);
 }
 
 function walkStep(now) {
@@ -193,18 +215,235 @@ function walkStep(now) {
     winInfo.y = Math.round(w.y * winInfo.scale);
   }
   if (arrived) {
-    stopWalk();
-    feel(Math.random() < 0.3 ? "sit-stare" : "sit", rand(4000, 8000));
+    walk = null;
+    cat.setPace(0);
+    if (w.onArrive) w.onArrive();
+    else feel(Math.random() < 0.3 ? "sit-stare" : "sit", rand(4000, 8000));
   } else requestAnimationFrame(walkStep);
 }
 
-// stop right where she is (and sit down); returns whether she was walking
+// stop right where she is (and sit down); returns whether she was walking.
+// Interrupts an outing too: she comes back into view and sits down there.
 function stopWalk() {
-  if (!walk) return false;
+  if (!walk && !outing) return false;
   walk = null;
   cat.setPace(0);
+  if (outing) cancelOuting();
   feel("sit", rand(3000, 6000));
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// Outings: now and then (when she may roam) she walks off the side of the
+// screen, stays away for a little while and comes back with a letter in her
+// mouth, walks in proudly and sits down somewhere, waiting. Clicking her: she
+// drops it in front of her. Clicking the letter: it unfolds into a note above
+// her. Clicking again: it folds up and is gone, and she's free again.
+// ---------------------------------------------------------------------------
+let outing = null; // { phase: "out" | "away" | "back", dir, b, y, timer }
+let lastOuting = Date.now();
+const OUTING_GAP = 20 * 60_000; // at least this long between two outings
+
+// the window x where she's just out of sight past the left (-1) or right (1)
+// edge (her box plus a little for whiskers and tail)
+const offscreenX = (b, dir) => (dir > 0 ? b.max + 240 + 8 : b.min - 240 - 8);
+
+// which sides she may leave by: not toward a neighbouring screen, or she'd
+// just walk onto it
+async function openEdges() {
+  if (!win) return { "-1": true, 1: true };
+  let m, all;
+  try {
+    m = await TAURI.window.currentMonitor();
+    all = await TAURI.window.availableMonitors();
+  } catch {
+    m = null;
+  }
+  if (!m) return { "-1": false, 1: false };
+  const left = m.position.x, right = left + m.size.width;
+  const top = m.position.y, bottom = top + m.size.height;
+  const beside = (o) => o.position.y < bottom && o.position.y + o.size.height > top;
+  const hasLeft = all.some((o) => beside(o) && Math.abs(o.position.x + o.size.width - left) < 4);
+  const hasRight = all.some((o) => beside(o) && Math.abs(o.position.x - right) < 4);
+  return { "-1": !hasLeft, 1: !hasRight };
+}
+
+// in the app she's simply off the screen's edge (she only leaves where there's
+// no neighbouring screen); the browser preview hides her
+function setAway(away) {
+  if (!win) stage.style.visibility = away ? "hidden" : "";
+}
+
+async function startOuting() {
+  if (walk || walkStarting || outing) return false;
+  walkStarting = true;
+  try {
+    const b = await walkBounds();
+    const edges = await openEdges();
+    await mover.begin();
+    if (!b || held || press || drag || sleeping || lying()) return false;
+    const x = clamp(mover.x, b.min, b.max);
+    // the nearer side she may leave by
+    const near = x - b.min < b.max - x ? -1 : 1;
+    const dir = edges[near] ? near : edges[-near] ? -near : 0;
+    if (!dir) return false;
+    leaveMarks();
+    lastOuting = Date.now();
+    outing = { phase: "out", dir, b, y: mover.y, timer: 0 };
+    beginWalk(x, mover.y, offscreenX(b, dir), "walk", goneOut);
+    return true;
+  } finally {
+    walkStarting = false;
+  }
+}
+
+// out of sight: come back in a little while
+function goneOut() {
+  if (!outing) return;
+  outing.phase = "away";
+  setAway(true);
+  cat.setLetter(true, true);
+  outing.timer = setTimeout(comeBack, rand(15_000, 45_000));
+}
+
+function comeBack() {
+  const o = outing;
+  if (!o || o.phase !== "away") return;
+  o.phase = "back";
+  const x = offscreenX(o.b, o.dir);
+  // in from the side she left by, a good way onto the screen
+  const room = o.b.max - o.b.min;
+  const dist = Math.min(room, rand(140, 520));
+  const toX = o.dir > 0 ? o.b.max - dist : o.b.min + dist;
+  mover.x = x;
+  mover.y = o.y;
+  mover.moveTo(x, o.y);
+  beginWalk(x, o.y, toX, "walk-proud", backWithLetter);
+  setAway(false);
+}
+
+function backWithLetter() {
+  outing = null;
+  feel("sit", rand(5000, 9000));
+}
+
+// what the notes say. Scribbled by a cat, so: lowercase, short.
+const NOTES = [
+  "i love u",
+  "what's up pookie",
+  "*meow* (<3)",
+  "i want to bite u",
+  "remember to treat yourself well",
+  "you're doing great.\n(i checked)",
+  "u owe me 1 treat",
+  "i knocked something off ur desk.\nno regrets",
+  "have u eaten today?\ni have. twice",
+  "certified good human",
+  "dear human,\nmore snacks pls.\nregards, me",
+  "i'm watching you.\nlovingly",
+  "nap? nap.",
+  "you smell nice",
+  "found this outside.\nit's for you",
+  "take a break.\ni'll guard the screen",
+  "sorry about the scratches.\nnot sorry",
+  "u are my favourite\nwarm spot",
+  "stretch. like me.\nall the way.",
+];
+let noteBag = [];
+function pickNote() {
+  const h = new Date().getHours();
+  if ((h >= 23 || h < 4) && Math.random() < 0.4) return "it's late.\ngo to bed.\ni'll keep watch";
+  if (!noteBag.length) noteBag = [...NOTES].sort(() => Math.random() - 0.5); // each once before repeats
+  return noteBag.pop();
+}
+
+// clicked while she holds it: she drops it in front of her, happily
+function dropLetter(side) {
+  cat.dropLetter();
+  feel("sit-petted", 1500, { tilt: 6 * side });
+  lockedUntil = Date.now() + 1500;
+  cat.heart(side);
+}
+
+// how many px of screen there are above her box (where the note opens; with
+// too little room it opens below her)
+let noteSide = "above";
+async function roomAbove() {
+  const top = svg.getBoundingClientRect().top + 16; // her box's top in the window
+  if (!win) return top;
+  const a = await screenArea();
+  if (!a) return null;
+  return winInfo.y / winInfo.scale + top - a.y / a.scale;
+}
+
+// the letter is clicked: it unfolds into a note above her (or below her,
+// without room above); she looks at it
+async function openLetter() {
+  const room = await roomAbove();
+  noteSide = cat.openLetter(pickNote(), room);
+  feel("sit", 1e9, { lookY: noteSide === "below" ? 5 : -4, saccade: 0.2, drift: 0.3 });
+  stateUntil = Date.now() + rand(3000, 6000);
+}
+
+// clicked again: it folds up and is gone. She's pleased, and free again.
+function closeLetter() {
+  cat.closeLetter();
+  feel("sit-petted", 1600);
+  lockedUntil = Date.now() + 1600;
+  cat.heart(0, 0.25);
+}
+
+// dev: skip the wait. Away (or on her way out): she comes back right now.
+// Otherwise she pops out of sight at the nearer edge and comes back from there.
+async function returnNow() {
+  if (outing && outing.phase === "back") return;
+  if (outing && outing.phase === "away") {
+    clearTimeout(outing.timer);
+    return comeBack();
+  }
+  const b = await walkBounds();
+  if (walk) { walk = null; cat.setPace(0); }
+  await mover.begin();
+  if (!b || held) return;
+  const dir = outing ? outing.dir : mover.x - b.min < b.max - mover.x ? -1 : 1;
+  if (outing) clearTimeout(outing.timer);
+  sleeping = false;
+  cat.clearLetter();
+  leaveMarks();
+  lastOuting = Date.now();
+  outing = { phase: "away", dir, b, y: mover.y, timer: 0 };
+  cat.setLetter(true, true);
+  setAway(true);
+  comeBack();
+}
+
+// dev: sit right here with the letter in her mouth
+function holdLetter() {
+  if (walk || outing) stopWalk();
+  sleeping = false;
+  cat.clearLetter();
+  cat.setLetter(true);
+  feel("sit", rand(5000, 9000));
+}
+
+// an outing was interrupted (or the window is being moved home): back on the
+// screen wherever she is. On the way back she keeps the letter.
+function cancelOuting() {
+  const o = outing;
+  outing = null;
+  clearTimeout(o.timer);
+  if (o.phase !== "back") cat.setLetter(false, true);
+  const x = clamp(mover.x, o.b.min, o.b.max);
+  if (x !== mover.x || o.phase === "away") {
+    mover.x = x;
+    mover.y = o.y;
+    mover.moveTo(x, o.y);
+    if (win) {
+      winInfo.x = Math.round(x * winInfo.scale);
+      winInfo.y = Math.round(o.y * winInfo.scale);
+    }
+  }
+  setAway(false);
 }
 
 // ---------------------------------------------------------------------------
@@ -295,6 +534,9 @@ function pet(clientX) {
 
   // lean into the hand: tilt toward the side that was clicked
   const side = clientX < window.innerWidth / 2 ? -1 : 1;
+  // a letter in her mouth: she drops it for you; a note open: it's closed
+  if (cat.letterAt === "mouth") return dropLetter(side);
+  if (cat.letterAt === "open") return closeLetter();
   feel(lying() ? "lie-petted" : "sit-petted", 1900, { tilt: 10 * side });
   lockedUntil = Date.now() + 1900;
   cat.bump(0.6);
@@ -318,6 +560,9 @@ const HELD_FACE = {
 function startHeld() {
   stopWalk();
   leaveMarks();
+  // picked up: she snatches her letter back up; an open note is put away
+  if (cat.letterAt === "floor") cat.pickUpLetter();
+  else if (cat.letterAt === "open") cat.closeLetter();
   held = true;
   wasSleeping = sleeping;
   sleeping = false;
@@ -449,7 +694,7 @@ function setIgnore(v) {
 function overCat(x, y) {
   if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) return false;
   const el = document.elementFromPoint(x, y);
-  return !!(el && el.closest && el.closest(".cat .rig"));
+  return !!(el && el.closest && el.closest(".cat .rig, .cat .floor-letter, .cat .note"));
 }
 
 async function hoverLoop() {
@@ -496,6 +741,13 @@ let drag = null; // { sx, sy, wx, wy, ready }
 // parts of the window never react.
 svg.addEventListener("pointerdown", (e) => {
   if (e.button !== 0) return;
+  // the letter on the floor opens, the open note closes
+  const part = cat.letterPart(e.target);
+  if (part) {
+    if (part === "floor") openLetter();
+    else closeLetter();
+    return;
+  }
   stopWalk();
   press = { x: e.screenX, y: e.screenY };
   // the pointer gets captured by the svg below, which would show the default
@@ -617,6 +869,27 @@ function devCommand(cmd) {
       if (sleeping || lying()) { sleeping = false; feel("sit", 1200); setTimeout(() => startWalk(arg), 1100); }
       else startWalk(arg);
       break;
+    case "outing": // off the screen now, back with a letter (even when roaming is off)
+      stopWalk();
+      brainPaused = false;
+      lockedUntil = 0;
+      cat.clearLetter();
+      if (sleeping || lying()) { sleeping = false; feel("sit", 1200); setTimeout(startOuting, 1100); }
+      else startOuting();
+      break;
+    case "letter": // jump to a moment of an outing or a letter (even when roaming is off)
+      brainPaused = false;
+      lockedUntil = 0;
+      if (arg === "back") returnNow();
+      else if (arg === "hold") holdLetter();
+      else if (arg === "down") {
+        if (cat.letterAt !== "mouth") holdLetter();
+        dropLetter(1);
+      } else if (arg === "open") {
+        if (!cat.letterAt || cat.letterAt === "open") holdLetter();
+        openLetter();
+      } else if (arg === "close") closeLetter();
+      break;
     case "resume":
       brainPaused = false;
       stateUntil = 0;
@@ -637,6 +910,8 @@ function startStats() {
       sleeping,
       held,
       walking: !!walk,
+      outing: outing ? { out: "walking off", away: "away", back: "coming back" }[outing.phase] : null,
+      letter: cat.letterAt,
       paused: brainPaused,
       fangs: fangPhase.on,
       fangsLeft: (fangPhase.until - Date.now()) / 1000,
@@ -694,4 +969,8 @@ async function goHome() {
 })();
 
 // handy for previewing: GadseDebug.cat.setState("lie-watch"), GadseDebug.mood.energy = 0.2
-window.GadseDebug = { mood, cat, dev: devCommand, walk: startWalk, get walking() { return !!walk; }, get sleeping() { return sleeping; } };
+window.GadseDebug = {
+  mood, cat, dev: devCommand, walk: startWalk, outing: startOuting,
+  get walking() { return !!walk; }, get sleeping() { return sleeping; },
+  get outing_() { return outing && outing.phase; }, get letter() { return cat.letterAt; },
+};

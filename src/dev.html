@@ -71,6 +71,17 @@
       <button data-cmd="yawn">Yawn</button>
     </div>
 
+    <h2>Letter</h2>
+    <div class="box btns">
+      <button data-cmd="outing">Walk off</button>
+      <button data-cmd="letter:back">Come back now</button>
+      <button data-cmd="letter:hold">Sit with letter</button>
+      <button data-cmd="letter:down">Drop it</button>
+      <button data-cmd="letter:open">Open it</button>
+      <button data-cmd="letter:close">Close it</button>
+    </div>
+    <div class="muted">Walk off: the whole outing, with the real wait. Come back now: skips the wait (or the walk out). Sit with letter: right here, no outing. Drop / Open / Close jump straight to that moment (as if she was clicked, the letter was clicked, the note was clicked).</div>
+
     <h2>Looks</h2>
     <div class="box">
       <label class="toggle">Vampire fangs <input type="checkbox" id="look-fangs" /></label>
@@ -145,7 +156,7 @@
         if (!statesBuilt && s.states) buildStates(s.states);
         $("s-pose").textContent = s.pose;
         $("s-statename").textContent = s.state;
-        $("s-state").textContent = [s.held && "held", s.walking && "walking", s.sleeping && "sleeping", s.paused && "brain paused"].filter(Boolean).join(", ") || "awake";
+        $("s-state").textContent = [s.held && "held", s.walking && "walking", s.outing && `outing: ${s.outing}`, s.letter && { mouth: "letter in her mouth", floor: "letter on the floor", open: "note open" }[s.letter], s.sleeping && "sleeping", s.paused && "brain paused"].filter(Boolean).join(", ") || "awake";
         $("s-next").textContent = s.paused ? "paused" : `${Math.max(0, s.next).toFixed(1)} s`;
         for (const k of ["energy", "affection"]) {
           $(`s-${k}`).textContent = `${Math.round(s[k] * 100)}%`;

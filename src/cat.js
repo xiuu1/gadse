@@ -16,6 +16,8 @@
 //   cat.footDrop(), cat.fall(dy, onMove)   (letting go: she drops onto a spot below her feet)
 //   cat.setFacing(dir), cat.setPace(pxPerSec)   (walking)
 //   cat.yawn() (sitting or lying; false if she can't right now)
+//   cat.setLetter(bool, instant?), cat.dropLetter(), cat.pickUpLetter()   (a letter in her mouth / on the floor)
+//   cat.openLetter(text, roomAbove?), cat.closeLetter(), cat.letterAt, cat.letterPart(el)   (the note above her)
 //   cat.blink(), cat.twitchEar(), cat.bump(), cat.heart(side), cat.dream(n), cat.setFangs(bool)
 (function () {
   const DEG = Math.PI / 180;
@@ -112,12 +114,14 @@
       eyes: [{ x: -36, y: 4, r: 19.5 }, { x: 38, y: 2, r: 21 }],
       ticks: [[-66, 20], [68, 17]],
       fangs: [1, 27, 1, 11], // x, y, scale, half the gap between the fangs
+      letter: [1, 30, 1.15], // where she holds a letter in her mouth (its top edge), and its size
       // yawning: where the mouth opens (top middle), how wide and deep it gets
       // at most, how far it moves up into the face while open, how far the
       // eyes move up, and how far the head lifts (px). With the head tipped
       // back the ears fold back toward their roots (earRoot: their base line)
-      // and sink a little (earDrop).
-      yawn: { x: 1, y: 19, w: 25, h: 18, up: 10, eyeUp: 12, lift: 6, earRoot: -22, earDrop: 7, chin: 42 },
+      // and sink a little (earDrop). roll: how far the head tilts to one side
+      // (deg), back: how much shorter it looks tipped back (0..1).
+      yawn: { x: 1, y: 19, w: 25, h: 26, up: 14, eyeUp: 15, lift: 9, roll: 7, back: 0.2, earRoot: -22, earDrop: 7, chin: 42 },
       body: "M-21 124 C -23 160, -30 196, -30 216 C -30 230, -16 231, 1 231 C 17 231, 30 229, 29 214 C 28 194, 22 160, 20 124 Z",
       bodyTop: 124,
       // front legs for scratching: chunky, they grow out of the top of the
@@ -161,7 +165,7 @@
       ticks: [[-46, 9], [59, 4]],
       fangs: [5, 15.5, 0.95, 9.5], // x, y, scale, half the gap between the fangs
       // a smaller mouth (the head is drawn 1.4x), it has to fit in the flat head
-      yawn: { x: 5, y: 8.5, w: 11.5, h: 10, up: 5, eyeUp: 7.5, lift: 6, earRoot: -10, earDrop: 3, chin: 23 },
+      yawn: { x: 5, y: 8.5, w: 11.5, h: 10, up: 5, eyeUp: 7.5, lift: 6, roll: 3, back: 0.12, earRoot: -10, earDrop: 3, chin: 23 },
       // round dome, its underside bulging down too
       body: "M14 186 C 16 166, 38 144, 64 134 C 82 127, 96 124, 110 124 C 136 124, 160 137, 173 155 C 184 170, 187 188, 180 201 C 170 216, 140 222, 104 222 C 66 222, 30 214, 19 204 C 13 198, 12 192, 14 186 Z",
       bodyTop: 126,
@@ -203,6 +207,7 @@
       eyes: [{ x: -36, y: 4, r: 19.5 }, { x: 38, y: 2, r: 21 }],
       ticks: [[-66, 20], [68, 17]],
       fangs: [1, 27, 1, 11],
+      letter: [1, 30, 1.15],
       body: "M44 153 C 44 132, 68 123, 86 130 C 102 136, 124 141, 146 139 C 170 136, 189 152, 187 174 C 186 191, 174 200, 160 201 C 144 202, 132 210, 112 210 C 94 210, 86 204, 72 204 C 54 204, 40 191, 40 173 C 40 165, 42 159, 44 153 Z",
       bodyTop: 127,
       // legs: hip x, near or far side (far legs sit a touch higher), and where
@@ -300,6 +305,26 @@
   }
 
   const lerp = (a, b, k) => a + (b - a) * k;
+
+  // ---------------------------------------------------------------------------
+  // A letter: a small cream envelope with its flap and a little pink heart
+  // seal. Its origin is the middle of its top edge, where she bites it.
+  // ---------------------------------------------------------------------------
+  function letterShape(parent) {
+    el("rect", { class: "letter-paper", x: -18, y: -3, width: 36, height: 22, rx: 2.4 }, parent);
+    el("path", { class: "letter-flap", d: "M-16.6 -1.4 L0 11 L16.6 -1.4" }, parent);
+    el("path", {
+      class: "letter-seal", transform: "translate(0 12.5) scale(0.3)",
+      d: "M0 7 C -5 3.5, -10 0, -9.2 -4.4 C -8.4 -8.6, -3 -9.4, 0 -5 C 3 -9.4, 8.4 -8.6, 9.2 -4.4 C 10 0, 5 3.5, 0 7 Z",
+    }, parent);
+    return parent;
+  }
+  // her mouth over the letter's top edge (letter coords): the paper is clipped
+  // to below a little "ω", two soft bumps of her upper lip pressing it down on
+  // either side of the middle, so its top edge disappears into her mouth
+  const LETTER_CLIP =
+    "M-40 -1.5 L-22 -1.5 C -15.5 -1.5, -9.5 3.4, -4.7 3.4 C -2.2 3.4, -0.7 2.1, 0 0.9 " +
+    "C 0.7 2.1, 2.2 3.4, 4.7 3.4 C 9.5 3.4, 15.5 -1.5, 22 -1.5 L40 -1.5 L40 60 L-40 60 Z";
 
   // ---------------------------------------------------------------------------
   // Yawning mouth: small, smooth, filled shapes with no outlines. The opening
@@ -474,6 +499,19 @@
     ticks.innerHTML =
       (tl ? `<path d="M${tl[0]} ${tl[1]} l-9 -1" /><path d="M${tl[0] + 1} ${tl[1] + 6} l-9 2" />` : "") +
       `<path d="M${tr[0]} ${tr[1]} l9 -2" /><path d="M${tr[0] - 1} ${tr[1] + 6} l9 1" />`;
+    // a letter in her mouth (sitting and walking), its top edge tucked into
+    // her mouth (LETTER_CLIP); the fangs (drawn next) bite into it
+    let letter = null;
+    if (P.letter) {
+      const clipId = `lclip${id}${poseName}`;
+      el("path", { d: LETTER_CLIP }, el("clipPath", { id: clipId }, defs));
+      const g = el("g", { class: "letter", "clip-path": `url(#${clipId})` }, face);
+      const paper = el("g", {}, g);
+      // a bit more paper up inside her mouth, so the edge stays tucked in
+      // when the letter swings
+      el("rect", { class: "letter-paper", x: -18, y: -10, width: 36, height: 9 }, paper);
+      letter = { g, paper: letterShape(paper) };
+    }
     const fangs = el("path", { class: "fangs", d: fangsPath(P.fangs[3]) }, face);
 
     let mouth = null;
@@ -505,7 +543,7 @@
       arms.sil = armSil;
     }
 
-    return { P, root, dangle, tail, tailTip, body, legs, feet, arms, head, earGroup, ears, face, eyes, ticks, fangs, mouth };
+    return { P, root, dangle, tail, tailTip, body, legs, feet, arms, head, earGroup, ears, face, eyes, ticks, fangs, letter, mouth };
   }
 
 
@@ -650,6 +688,154 @@
       }
     }
 
+    // A letter she puts down: it drops from her mouth, bounces once on the
+    // floor in front of her and lies there until it's clicked. Opened, it
+    // flies up and unfolds into a note above her head with a few scribbled
+    // lines and her paw print; closed, it folds up again and is gone. Both
+    // can be clicked (see styles.css), the rest of this layer can't.
+    const noteLayer = el("g", { class: "note-layer", transform: "translate(0 16)" }, svg);
+    const FLOOR = 231;
+    let floorLetter = null; // { el, x, y, s, rot, rest, vy, landed }
+    let note = null; // { g, inner, words, t0, tc, from, to, rot0, rest }
+
+    function dropLetterAt(m) {
+      if (floorLetter) floorLetter.el.remove();
+      const s = Math.hypot(m.a, m.b) || 1.15;
+      const g = letterShape(el("g", { class: "floor-letter", filter: `url(#chalk${id})` }, noteLayer));
+      // a little more to click on than just the paper
+      el("rect", { class: "hit", x: -22, y: -8, width: 44, height: 32 }, g);
+      floorLetter = {
+        el: g, x: m.e, y: m.f, s, rot: (Math.atan2(m.b, m.a) * 180) / Math.PI,
+        rest: rand(-9, 9), vy: -40, landed: false,
+      };
+    }
+    function updateFloorLetter(dt) {
+      const d = floorLetter;
+      if (!d) return;
+      const floorY = FLOOR - 18 * d.s; // where its bottom edge touches down
+      if (!d.landed) {
+        d.vy += 1500 * dt;
+        d.y += d.vy * dt;
+        if (d.y >= floorY) {
+          d.y = floorY;
+          if (d.vy > 160) d.vy *= -0.28; // one little bounce
+          else { d.vy = 0; d.landed = true; }
+        }
+      }
+      d.rot += (d.rest - d.rot) * (1 - Math.exp(-dt * 6));
+      d.el.setAttribute("transform", `translate(${f2(d.x)} ${f2(d.y)}) rotate(${f2(d.rot)}) scale(${f2(d.s)})`);
+    }
+
+    // wrap a message into short lines (it's a small note)
+    function wrapLines(text, max = 17) {
+      const out = [];
+      for (const para of String(text).split("\n")) {
+        let line = "";
+        for (const w of para.split(/\s+/).filter(Boolean)) {
+          if (line && (line + " " + w).length > max) { out.push(line); line = w; }
+          else line = line ? line + " " + w : w;
+        }
+        out.push(line);
+      }
+      return out;
+    }
+    // a slightly wobbly rectangle, like a hand-torn bit of paper
+    function paperPath(w, h) {
+      const pts = [];
+      const side = (x0, y0, x1, y1, n) => {
+        for (let i = 0; i < n; i++) {
+          const k = i / n;
+          pts.push([lerp(x0, x1, k) + rand(-0.8, 0.8), lerp(y0, y1, k) + rand(-0.8, 0.8)]);
+        }
+      };
+      side(-w / 2, -h / 2, w / 2, -h / 2, 6);
+      side(w / 2, -h / 2, w / 2, h / 2, 4);
+      side(w / 2, h / 2, -w / 2, h / 2, 6);
+      side(-w / 2, h / 2, -w / 2, -h / 2, 4);
+      return "M" + pts.map((q) => `${f2(q[0])} ${f2(q[1])}`).join(" L") + " Z";
+    }
+    // a little blossom in the corner of the note, a different one each time
+    const BLOOM = { pink: "#f0a3b1", rose: "#e98fa3", blue: "#9cc3e3", lilac: "#c6abe3", butter: "#f5d77e", sun: "#f2c14e", };
+    function blossom(parent) {
+      const g = el("g", { class: "note-blossom" }, parent);
+      const C = BLOOM;
+      const petals = (n, draw) => { for (let i = 0; i < n; i++) draw(el("g", { transform: `rotate(${(360 / n) * i})` }, g)); };
+      const kind = Math.floor(Math.random() * 3);
+      if (kind === 0) {
+        // five round petals (forget-me-not / apple blossom), a golden middle
+        const col = [C.pink, C.blue, C.lilac][Math.floor(Math.random() * 3)];
+        petals(5, (q) => el("ellipse", { cx: 0, cy: -3.6, rx: 2.7, ry: 3, fill: col }, q));
+        el("circle", { r: 1.7, fill: C.sun }, g);
+      } else if (kind === 1) {
+        // cherry blossom: five petals with a notch in each tip
+        petals(5, (q) => el("path", { d: "M0 0 C -2.7 -1.4, -3.4 -5, -1.5 -6.6 L0 -5.5 L1.5 -6.6 C 3.4 -5, 2.7 -1.4, 0 0 Z", fill: C.pink }, q));
+        el("circle", { r: 1.2, fill: C.rose }, g);
+      } else {
+        // a little daisy: thin butter-yellow petals around an orange middle
+        petals(10, (q) => el("ellipse", { cx: 0, cy: -3.9, rx: 1, ry: 2.6, fill: C.butter }, q));
+        el("circle", { r: 1.9, fill: "#e8a24a" }, g);
+      }
+      return g;
+    }
+
+    // roomAbove: how many px of screen there are above her box's top (scene
+    // y = 0); without room for the note it opens below her instead
+    function openNote(text, roomAbove) {
+      if (note) note.g.remove();
+      const lines = wrapLines(text);
+      const W = 150, LH = 19, H = 32 + lines.length * LH + 14;
+      // above her: its bottom edge well clear of her ear tips
+      const ABOVE = 2, BELOW = 240;
+      const below = roomAbove != null && roomAbove < H - ABOVE + 6;
+      const g = el("g", { class: "note" }, noteLayer);
+      const inner = el("g", {}, g);
+      const paper = el("g", { filter: `url(#chalk${id})` }, inner);
+      el("path", { class: "note-paper", d: paperPath(W, H) }, paper);
+      // it was folded once, across the middle
+      el("path", { class: "note-crease", d: `M${-W / 2 + 5} 0.5 L${W / 2 - 5} -0.5` }, paper);
+      const words = el("g", { class: "note-words" }, inner);
+      const txt = el("text", { class: "note-text", x: -W / 2 + 15, y: -H / 2 + 28 }, words);
+      lines.forEach((l, i) => {
+        const ts = el("tspan", { x: f2(-W / 2 + 15 + rand(-1.5, 1.5)), dy: i ? LH : 0 }, txt);
+        ts.textContent = l;
+      });
+      // and a little blossom in the corner
+      blossom(words).setAttribute("transform", `translate(${W / 2 - 20} ${H / 2 - 17}) rotate(${f2(rand(-25, 25))}) scale(1.3)`);
+      const from = floorLetter ? [floorLetter.x, floorLetter.y + 8 * floorLetter.s] : [120, 205];
+      const rot0 = floorLetter ? floorLetter.rot : 0;
+      if (floorLetter) { floorLetter.el.remove(); floorLetter = null; }
+      note = { g, inner, words, t0: t, tc: null, from, to: [120, below ? BELOW + H / 2 : ABOVE - H / 2], rot0, rest: rand(-3.5, 3.5) };
+      updateNote();
+      return below ? "below" : "above";
+    }
+    function updateNote() {
+      const n = note;
+      if (!n) return;
+      const p = clamp((t - n.t0) / 0.7, 0, 1);
+      const k = 1 - (1 - p) ** 3; // flies up, slowing down
+      const pop = 1 + 1.6 * (p - 1) ** 3 + 0.6 * (p - 1) ** 2; // unfolds with a little overshoot
+      const bob = 1.6 * Math.sin((t - n.t0) * 1.6) * smooth(0.6, 1, p); // then floats gently
+      const x = lerp(n.from[0], n.to[0], k);
+      let y = lerp(n.from[1], n.to[1], k) + bob;
+      const sc = lerp(0.24, 1, k);
+      let sy = 0.12 + 0.88 * smooth(0.3, 1, p) * pop;
+      let op = 1, wordsOp = smooth(0.55, 1, p);
+      if (n.tc != null) {
+        // closing: folds shut, rises a little and fades away
+        const q = clamp((t - n.tc) / 0.45, 0, 1);
+        sy *= 1 - 0.9 * smooth(0, 0.8, q);
+        y -= 14 * q;
+        op = 1 - smooth(0.35, 1, q);
+        wordsOp *= 1 - smooth(0, 0.4, q);
+        if (q >= 1) { n.g.remove(); note = null; return; }
+      }
+      const rot = lerp(n.rot0, n.rest, k);
+      n.g.setAttribute("transform", `translate(${f2(x)} ${f2(y)}) rotate(${f2(rot)})`);
+      n.inner.setAttribute("transform", `scale(${f2(sc)} ${f2(sc * sy)})`);
+      n.words.style.opacity = wordsOp.toFixed(3);
+      n.g.style.opacity = op.toFixed(3);
+    }
+
     function startMark(x, y) {
       while (marks.childElementCount > 5) marks.firstChild.remove();
       const g = el("g", { class: "mark" }, marks);
@@ -681,6 +867,7 @@
     let shown = pose; // the rig currently drawn (the "from" rig during a transition)
     let trans = null; // pose transition { from, to, t0, dur }
     let fangsOn = false, fangs = 0; // on/off, eased 0..1
+    let letterOn = false, letter = 0; // a letter in her mouth: on/off, eased 0..1
     const frozen = {}; // design-sheet freeze frames, see freeze()
     const gooBlur = defs.querySelector(".goo-blur");
     const gooAlpha = defs.querySelector(".goo-alpha");
@@ -752,7 +939,7 @@
       Y.lift = hold(0.02, 0.42, 0.66, 0.97);
       Y.inhale = hold(0, 0.42, 0.58, 0.9);
       Y.ear = 6 * hold(0.08, 0.4, 0.64, 0.92);
-      Y.tilt = yawn.side * 3 * Y.lift;
+      Y.tilt = yawn.side * Y.lift; // times the pose's yawn.roll
       // the head tips back: the middle of the face (the mouth) comes up the
       // most, the eyes a little less, the whiskers at the sides least; the
       // ears fold back and the face foreshortens
@@ -877,6 +1064,7 @@
       } else scene.removeAttribute("filter");
 
       fangs += ((fangsOn ? 1 : 0) - fangs) * (1 - Math.exp(-dt * 6));
+      letter += ((letterOn ? 1 : 0) - letter) * (1 - Math.exp(-dt * 12));
 
       for (const name in rigs) {
         const R = rigs[name];
@@ -889,6 +1077,8 @@
       }
       floats.update(t);
       updateDust();
+      updateFloorLetter(dt);
+      updateNote();
       requestAnimationFrame(frame);
     }
 
@@ -1072,7 +1262,7 @@
       const counter = sit ? -sp.swing.x * (0.6 - 0.8 * sag) : 0;
       const sk = R.arms ? clamp(cur.scratch, 0, 1) : 0;
       // her head leans a little toward the paw that's pulling
-      const tilt = (cur.tilt + idleTilt + wiggleTilt + lookX * 0.5) * P.tiltScale + counter + (G ? G.roll + G.pitch * 0.5 : 0) + sk * 2.5 * Math.sin(scratchPhase) + Y.tilt;
+      const tilt = (cur.tilt + idleTilt + wiggleTilt + lookX * 0.5) * P.tiltScale + counter + (G ? G.roll + G.pitch * 0.5 : 0) + sk * 2.5 * Math.sin(scratchPhase) + (P.yawn ? P.yawn.roll * Y.tilt : 0);
       const hx = (G ? G.sway : 0) + (cur.hx + lookX * 0.4 + drift * 0.8 * Math.sin(t * 0.29)) * (sit ? 1 : 0.4);
       const nod = G ? G.nod + G.dy(P.neck[0]) * 0.8 : 0;
       const yawnUp = P.yawn ? P.yawn.lift * Y.lift : 0; // chin up
@@ -1080,7 +1270,7 @@
       // tipped back (yawning), the head looks shorter: the top of it sinks
       // back toward the chin, which stays where it is
       const headBack = P.yawn && Y.pitch > 0.001
-        ? ` translate(0 ${P.yawn.chin}) scale(1 ${f2(1 - 0.12 * Y.pitch)}) translate(0 ${-P.yawn.chin})`
+        ? ` translate(0 ${P.yawn.chin}) scale(1 ${f2(1 - P.yawn.back * Y.pitch)}) translate(0 ${-P.yawn.chin})`
         : "";
       R.head.setAttribute(
         "transform",
@@ -1193,15 +1383,39 @@
       R.ticks.setAttribute("transform", `translate(${f2(turn * 7)} ${f2(0.3 * squeezeY + 2 * pk)})`);
       R.ticks.style.opacity = (0.85 * (1 - clamp(cur.closed, 0, 1) * 0.4)).toFixed(3);
 
-      // the little vampire fangs give way to the open mouth
+      // the little vampire fangs give way to the open mouth. With a letter in
+      // her mouth they bite into its top edge (a little lower, over the paper)
       const fangsShown = fangs * (1 - smooth(0, 0.25, Y.open));
       R.fangs.style.opacity = fangsShown.toFixed(3);
       R.fangs.style.display = fangsShown > 0.001 ? "" : "none";
       const [fx, fy, fs] = P.fangs;
+      const bite = R.letter ? 3 * letter : 0;
+      // on the pale paper they get a thin outline in her ink
+      R.fangs.classList.toggle("biting", bite > 1.5);
       R.fangs.setAttribute(
         "transform",
-        `translate(${f2(fx + lookX + turn * 9)} ${f2(fy + cur.eyeY * 0.6 + lookY * 0.5)}) scale(${f2(fs * (0.6 + 0.4 * fangs))})`,
+        `translate(${f2(fx + lookX + turn * 9)} ${f2(fy + bite + cur.eyeY * 0.6 + lookY * 0.5)}) scale(${f2(fs * (0.6 + 0.4 * fangs) * (1 + bite * 0.1))})`,
       );
+
+      // a letter held in her mouth by its top edge: the top disappears into
+      // her mouth, the rest hangs below. It hangs a little crooked, sways with
+      // her steps and swings like a pendulum when she's carried around; the
+      // mouth line stays put.
+      if (R.letter) {
+        const L = R.letter;
+        L.g.style.display = letter > 0.01 ? "" : "none";
+        if (letter > 0.01) {
+          const [lx, ly, ls] = P.letter;
+          const steps = P.legs ? clamp(pace / 40, 0, 1) * 5 * Math.sin(walkPhase) : 0;
+          const rot = clamp(-6 + steps - (sit ? sp.swing.x * 0.7 : 0) - tilt * 0.3, -16, 16);
+          L.g.setAttribute(
+            "transform",
+            `translate(${f2(lx + lookX + turn * 9)} ${f2(ly + cur.eyeY * 0.6 + lookY * 0.5)}) scale(${f2(ls * (0.5 + 0.5 * letter))})`,
+          );
+          L.paper.setAttribute("transform", `rotate(${f2(rot)})`);
+          L.g.style.opacity = clamp(letter * 1.4, 0, 1).toFixed(3);
+        }
+      }
 
       // yawning mouth: it moves up into the face as it opens
       if (R.mouth) {
@@ -1291,6 +1505,55 @@
         return part;
       },
       setFangs(on) { fangsOn = !!on; },
+      // a letter in her mouth (shows while she sits or walks). instant: no
+      // little pop, e.g. when she comes back into view already carrying it
+      setLetter(on, instant) {
+        letterOn = !!on;
+        if (instant) letter = letterOn ? 1 : 0;
+      },
+      get letter() { return letterOn; },
+      // she puts the letter down: it drops out of her mouth onto the floor in
+      // front of her and lies there (until openLetter or pickUpLetter)
+      dropLetter() {
+        if (!letterOn) return false;
+        letterOn = false;
+        const R = rigs[shown];
+        const sm = scene.getCTM(), lm = R.letter && letter > 0.3 && R.letter.paper.getCTM();
+        letter = 0;
+        dropLetterAt(sm && lm ? sm.inverse().multiply(lm) : { a: 1.15, b: 0, e: 120, f: 175 });
+        return true;
+      },
+      // the letter on the floor goes back into her mouth (she's picked up)
+      pickUpLetter() {
+        if (!floorLetter) return false;
+        floorLetter.el.remove();
+        floorLetter = null;
+        api.setLetter(true, true);
+        return true;
+      },
+      // open it: the letter on the floor (or in her mouth) unfolds into a note
+      // above her with this message (below her when roomAbove, the px of
+      // screen above her box, is too little for it)
+      openLetter(text, roomAbove) {
+        if (letterOn) { letterOn = false; letter = 0; }
+        return openNote(text, roomAbove); // "above" | "below"
+      },
+      // fold the note up again; then it's gone
+      closeLetter() { if (note && note.tc == null) note.tc = t; },
+      // no letter anywhere, right away
+      clearLetter() {
+        letterOn = false;
+        letter = 0;
+        if (floorLetter) { floorLetter.el.remove(); floorLetter = null; }
+        if (note) { note.g.remove(); note = null; }
+      },
+      // where the letter is now: "mouth" | "floor" | "open" | null
+      get letterAt() { return letterOn ? "mouth" : note && note.tc == null ? "open" : floorLetter ? "floor" : null; },
+      // is this element part of the letter on the floor / the open note?
+      letterPart(target) {
+        if (!target || !target.closest) return null;
+        return target.closest(".floor-letter") ? "floor" : target.closest(".note") ? "note" : null;
+      },
       // scratch marks, hearts and bubbles belong on the screen, not on the
       // cat: before she moves away this hands them over: a standalone <svg>
       // (same size and coordinates as the cat's own) holding the marks, plus
@@ -1368,7 +1631,7 @@
       // a big yawn, sitting or lying; false if she can't right now (walking,
       // held, asleep, mid-transition, already yawning...)
       yawn() {
-        if (yawn || held || fall.on || trans || !POSES[shown].yawn) return false;
+        if (yawn || held || fall.on || trans || letterOn || !POSES[shown].yawn) return false;
         if (cur.closed > 0.4 || cur.happy > 0.4 || cur.scratch > 0.2) return false;
         yawn = { t0: t, dur: rand(2.5, 3.1), side: Math.random() < 0.5 ? -1 : 1, big: rand(0.88, 1) };
         blinkT = -1;
