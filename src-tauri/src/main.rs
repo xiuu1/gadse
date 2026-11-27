@@ -17,13 +17,15 @@ use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 struct Settings {
     /// true = cat floats above all windows, false = cat stays on the desktop (other windows cover it)
     always_on_top: bool,
+    /// true = she wanders around the screen now and then, false = she stays where you put her
+    roam: bool,
     /// autostart is on by default: it gets switched on once, on the first run
     autostart_initialized: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { always_on_top: true, autostart_initialized: false }
+        Self { always_on_top: true, roam: true, autostart_initialized: false }
     }
 }
 
@@ -110,6 +112,12 @@ fn set_on_top(app: &AppHandle, on_top: bool) {
     save_settings(app, &settings);
 }
 
+fn set_roam(app: &AppHandle, roam: bool) {
+    let mut settings = load_settings(app);
+    settings.roam = roam;
+    save_settings(app, &settings);
+}
+
 fn set_autostart(app: &AppHandle, enabled: bool) {
     let autolaunch = app.autolaunch();
     let _ = if enabled { autolaunch.enable() } else { autolaunch.disable() };
@@ -133,15 +141,17 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let autostart_enabled = app.autolaunch().is_enabled().unwrap_or(false);
 
     let on_top = CheckMenuItem::with_id(app, "on_top", "Always on top", true, settings.always_on_top, None::<&str>)?;
+    let roam = CheckMenuItem::with_id(app, "roam", "Wander around", true, settings.roam, None::<&str>)?;
     let autostart = CheckMenuItem::with_id(app, "autostart", "Start with computer", true, autostart_enabled, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit gadse", true, None::<&str>)?;
 
-    Menu::with_items(app, &[&on_top, &autostart, &PredefinedMenuItem::separator(app)?, &quit])
+    Menu::with_items(app, &[&on_top, &roam, &autostart, &PredefinedMenuItem::separator(app)?, &quit])
 }
 
 fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
     match event.id().as_ref() {
         "on_top" => set_on_top(app, !load_settings(app).always_on_top),
+        "roam" => set_roam(app, !load_settings(app).roam),
         "autostart" => set_autostart(app, !app.autolaunch().is_enabled().unwrap_or(false)),
         "quit" => app.exit(0),
         _ => {}
@@ -173,13 +183,16 @@ fn is_dev() -> bool {
 #[derive(Serialize)]
 struct SettingsView {
     always_on_top: bool,
+    roam: bool,
     autostart: bool,
 }
 
 #[tauri::command]
 fn get_settings(app: AppHandle) -> SettingsView {
+    let settings = load_settings(&app);
     SettingsView {
-        always_on_top: load_settings(&app).always_on_top,
+        always_on_top: settings.always_on_top,
+        roam: settings.roam,
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
     }
 }
@@ -188,6 +201,7 @@ fn get_settings(app: AppHandle) -> SettingsView {
 fn set_setting(app: AppHandle, key: String, value: bool) {
     match key.as_str() {
         "always_on_top" => set_on_top(&app, value),
+        "roam" => set_roam(&app, value),
         "autostart" => set_autostart(&app, value),
         _ => {}
     }

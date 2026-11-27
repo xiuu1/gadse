@@ -11,6 +11,7 @@ const svg = cat.el;
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 // ---------------------------------------------------------------------------
 // Mood: two hidden values that drive what she does (see DESIGN.md).
@@ -58,11 +59,13 @@ function chooseState() {
 
 function brainTick() {
   const now = Date.now();
-  mood.energy = clamp01(mood.energy + (sleeping ? 1 / 150 : -1 / 480));
+  mood.energy = clamp01(mood.energy + (sleeping ? 1 / 150 : walk ? -1 / 200 : -1 / 480));
   mood.affection = clamp01(mood.affection - 1 / 1200);
 
   if (!brainPaused) fangTick();
-  if (held || brainPaused || now < lockedUntil) return;
+  // animation frames can pause while the window is hidden: don't stay stuck mid-walk
+  if (walk && performance.now() - walk.last > 3000) stopWalk();
+  if (held || brainPaused || walk || walkStarting || now < lockedUntil) return;
 
   if (sleeping) {
     if (mood.energy >= 1) wakeUp(false);
@@ -74,6 +77,8 @@ function brainTick() {
   if (lying() && mood.energy < 0.28 && sleepy) return fallAsleep();
   if (!lying() && mood.energy < 0.42 && sleepy && Math.random() < 0.5) return feel("lie-tired", rand(6000, 10000));
   if (lying() && mood.energy > 0.65 && Math.random() < 0.3) return feel("sit", rand(3000, 6000));
+  // with energy to spare she sometimes goes for a little stroll
+  if (!lying() && roamAllowed && mood.energy > 0.45 && Math.random() < 0.12 + 0.2 * mood.energy) return startWalk();
 
   const next = chooseState();
   const calm = next === "sit" || next === "lie";
@@ -95,6 +100,91 @@ nextFangPhase(Math.random() < 0.1); // rarely already a vampire when she starts
 function fangTick() {
   // don't grow or lose fangs while being looked at closely (held)
   if (!held && Date.now() > fangPhase.until) nextFangPhase(!fangPhase.on);
+}
+
+// ---------------------------------------------------------------------------
+// Roaming: when allowed (right-click menu → "Wander around"), she now and then
+// waddles a little way left or right along the line she's sitting on, staying
+// on her screen. Anything you do to her (click, drag, menu) stops her.
+// ---------------------------------------------------------------------------
+let roamAllowed = !TAURI; // the browser preview always roams; the app asks the settings
+let walk = null; // { dir, x, y, toX, speed, t0, last }
+let walkStarting = false;
+
+async function loadSettings() {
+  if (!TAURI) return;
+  const s = await TAURI.core.invoke("get_settings");
+  roamAllowed = !!s.roam;
+  if (!roamAllowed) stopWalk();
+}
+
+// how far the window (mover coords, logical px) may go left and right so the
+// cat herself stays on screen; her box has some empty space on both sides
+async function walkBounds() {
+  const slack = 12; // her box has a little empty space at the ends
+  if (!win) return { min: -slack, max: window.innerWidth - 240 + slack };
+  const a = await screenArea();
+  if (!a) return null;
+  return { min: a.x / a.scale - PAD - slack, max: (a.x + a.w) / a.scale - PAD - 240 + slack };
+}
+
+async function startWalk() {
+  if (walk || walkStarting) return;
+  walkStarting = true;
+  try {
+    const b = await walkBounds();
+    await mover.begin();
+    // things may have changed while we were asking
+    if (!b || held || press || drag || sleeping || lying()) return;
+    const x = clamp(mover.x, b.min, b.max);
+    const roomL = x - b.min, roomR = b.max - x;
+    if (roomL + roomR < 40) return;
+    const dir = Math.random() * (roomL + roomR) < roomR ? 1 : -1; // more room, more likely
+    const dist = Math.min(dir > 0 ? roomR : roomL, rand(110, 420));
+    if (dist < 30) return;
+    const now = performance.now();
+    walk = { dir, x, y: mover.y, toX: x + dir * dist, speed: 28 + 18 * mood.energy, t0: now, last: now };
+    cat.setPace(0);
+    cat.setFacing(dir);
+    feel("walk", 1e9);
+    requestAnimationFrame(walkStep);
+  } finally {
+    walkStarting = false;
+  }
+}
+
+function walkStep(now) {
+  const w = walk;
+  if (!w) return;
+  const dt = Math.min(0.1, (now - w.last) / 1000);
+  w.last = now;
+  // first she gets up onto all fours (the pose change), then she sets off
+  // and slows down for the last few steps
+  const ramp = clamp((now - w.t0 - 550) / 400, 0, 1) * clamp(Math.abs(w.toX - w.x) / 25, 0.35, 1);
+  w.x += w.dir * w.speed * ramp * dt;
+  cat.setPace(w.speed * ramp);
+  const arrived = w.dir > 0 ? w.x >= w.toX : w.x <= w.toX;
+  if (arrived) w.x = w.toX;
+  mover.x = w.x;
+  mover.moveTo(w.x, w.y);
+  if (win) {
+    // keep the click-through hit test in step with the moving window
+    winInfo.x = Math.round(w.x * winInfo.scale);
+    winInfo.y = Math.round(w.y * winInfo.scale);
+  }
+  if (arrived) {
+    stopWalk();
+    feel(Math.random() < 0.3 ? "sit-stare" : "sit", rand(4000, 8000));
+  } else requestAnimationFrame(walkStep);
+}
+
+// stop right where she is (and sit down); returns whether she was walking
+function stopWalk() {
+  if (!walk) return false;
+  walk = null;
+  cat.setPace(0);
+  feel("sit", rand(3000, 6000));
+  return true;
 }
 
 function fallAsleep() {
@@ -139,6 +229,7 @@ function spawnHeart() {
 }
 
 function pet(clientX) {
+  stopWalk();
   mood.affection = clamp01(mood.affection + 0.12);
   if (sleeping) return wakeUp(true);
 
@@ -165,6 +256,7 @@ const HELD_FACE = {
 };
 
 function startHeld() {
+  stopWalk();
   held = true;
   wasSleeping = sleeping;
   sleeping = false;
@@ -208,6 +300,7 @@ const mover = win
   ? {
       x: 0, y: 0, // window position (logical px)
       async begin() {
+        await this.idle(); // a walk may still have a move in flight
         const s = await win.scaleFactor();
         const p = await win.outerPosition();
         this.x = p.x / s;
@@ -318,6 +411,7 @@ let drag = null; // { sx, sy, wx, wy, ready }
 // parts of the window never react.
 svg.addEventListener("pointerdown", (e) => {
   if (e.button !== 0) return;
+  stopWalk();
   press = { x: e.screenX, y: e.screenY };
   // the pointer gets captured by the svg below, which would show the default
   // cursor: switch to the grabbing hand right away
@@ -379,6 +473,7 @@ document.addEventListener("contextmenu", (e) => e.preventDefault());
 svg.addEventListener("contextmenu", (e) => {
   e.preventDefault();
   press = null;
+  stopWalk();
   if (TAURI) TAURI.core.invoke("show_menu");
 });
 
@@ -391,11 +486,12 @@ let brainPaused = false;
 
 function devCommand(cmd) {
   const [kind, arg] = cmd.split(":");
-  const hold = () => { brainPaused = true; lockedUntil = 0; };
+  const hold = () => { stopWalk(); brainPaused = true; lockedUntil = 0; };
   switch (kind) {
     case "state":
       hold();
       sleeping = arg === "sleep";
+      if (arg === "walk") cat.setPace(40); // walk on the spot
       cat.setState(arg);
       break;
     case "sleep":
@@ -422,6 +518,13 @@ function devCommand(cmd) {
       break;
     case "pause":
       brainPaused = !brainPaused;
+      if (brainPaused) stopWalk();
+      break;
+    case "walk": // dev panel: go for a stroll now (even when roaming is off)
+      brainPaused = false;
+      lockedUntil = 0;
+      if (sleeping || lying()) { sleeping = false; feel("sit", 1200); setTimeout(startWalk, 1100); }
+      else startWalk();
       break;
     case "resume":
       brainPaused = false;
@@ -442,6 +545,7 @@ function startStats() {
       states: Object.keys(GadseRig.STATES),
       sleeping,
       held,
+      walking: !!walk,
       paused: brainPaused,
       fangs: fangPhase.on,
       fangsLeft: (fangPhase.until - Date.now()) / 1000,
@@ -467,6 +571,8 @@ async function screenArea() {
 
 async function goHome() {
   if (!win) return;
+  stopWalk();
+  await mover.idle();
   const a = await screenArea();
   if (!a) return;
   // the cat's box sits bottom-right; the transparent padding may hang off-screen
@@ -483,15 +589,17 @@ async function goHome() {
   if (win) {
     TAURI.event.listen("reset-position", goHome);
     TAURI.event.listen("dev", (e) => devCommand(e.payload));
+    TAURI.event.listen("settings-changed", loadSettings);
+    loadSettings();
     await goHome();
     await win.show();
     hoverLoop();
     if (await TAURI.core.invoke("is_dev")) startStats();
-    setInterval(() => { if (!drag) refreshWindowInfo(); }, 2000);
+    setInterval(() => { if (!drag && !walk) refreshWindowInfo(); }, 2000);
   }
   feel("sit", 3000);
   setInterval(brainTick, 1000);
 })();
 
 // handy for previewing: GadseDebug.cat.setState("lie-watch"), GadseDebug.mood.energy = 0.2
-window.GadseDebug = { mood, cat, dev: devCommand, get sleeping() { return sleeping; } };
+window.GadseDebug = { mood, cat, dev: devCommand, walk: startWalk, get walking() { return !!walk; }, get sleeping() { return sleeping; } };

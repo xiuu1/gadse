@@ -25,11 +25,13 @@ A small, chunky **black cat** drawn as a soft silhouette.
 - **Loaf:** two simple soft blobs overlapping: a big round dome (its underside bulging too) and a smaller oval head in front of it, lower and to the right. One ear on the head. The tail rises from the dome in an S-curve with a hooked tip; asleep it curls around her rear and rests on the floor under her. Lying down: she sinks into herself, then pours out sideways into the puddle. Getting up: the puddle gathers itself and she pops up with a little overshoot. (Both shapes merge as one soft blob while changing.)
 - **Sleep:** loaf with closed eyes, slower breathing and "z z Z".
 - **Peek:** only her head shows over an edge (the box in the intro, later window edges and screen sides).
-- *Later:* stretch (front down, butt up), walk cycle, scratch/paw-swipe, lying on top of a window.
+- **Walk:** side view, a potato of a cat: a high round rump, a soft dip along the back, a round chest and a little belly sag between the legs. Body, short round legs and tail are drawn as one merged silhouette (soft rounded joins where legs and tail grow out of the body); the tail rises out of the rump and hooks forward at the tip. The big sitting head sits low on the chest (no neck), turned three-quarters toward you so both ring eyes show (only the near whiskers). The legs move in a real cat's walk (back left, front left, back right, front right) with soft knees. Motion is calm: a gentle bob, a hint of rocking, head, ears and tail following a beat later. The leg speed matches how fast she moves so her feet don't slide. Walking left is the same pose mirrored; getting up and sitting down use the soft blob transition.
+- *Later:* stretch (front down, butt up), scratch/paw-swipe, lying on top of a window.
 
 ## States
 Everything she can look like is one list of states (`STATES` in `src/cat.js`). Each state names its pose and its look; switching to a state with the other pose plays the lie-down / get-up transition.
 - **Sitting:** `sit`, `sit-stare`, `sit-playful`, `sit-tired`, `sit-sad`, `sit-petted`, `sit-startled`, `held`.
+- **Walking:** `walk`.
 - **Lying** (made for the flat pose: the ear lies flat to the side and only perks up when she's alert, the eyes barely change size): `lie`, `lie-content`, `lie-watch`, `lie-tired`, `lie-petted`, `lie-startled`, `sleep`.
 - Ears always stay on the head: their roots reach deep into it and their turning is limited per pose.
 
@@ -48,8 +50,9 @@ Two hidden values drive her behaviour:
 
 ## Idle behaviours
 - **Now:** look around, dreamy stare with thinking dots, ear twitch, tail swish, lying down, sleeping.
+- **Roaming** (setting "Wander around", on by default): when she's sitting and has energy she sometimes gets up and walks a little way left or right along the line she's sitting on, staying on her screen. Walking tires her a bit faster. Clicking, grabbing or right-clicking her stops her.
 - **Later:**
-  - wander along the bottom of the screen
+  - wander along the bottom of the screen (drop down to it first)
   - lie or sleep on top of an open window
   - peek from behind a window or the screen edge
   - stretch after waking up

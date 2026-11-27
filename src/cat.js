@@ -13,6 +13,7 @@
 //   cat.setState(name, overrides?), cat.state, cat.pose
 //   cat.grab(clientX, clientY, target) before setHeld: where she's held
 //   cat.setHeld(bool), cat.setVelocity(vx, vy)   (px/s while held)
+//   cat.setFacing(dir), cat.setPace(pxPerSec)   (walking)
 //   cat.blink(), cat.twitchEar(), cat.bump(), cat.anchor(), cat.setFangs(bool)
 (function () {
   const DEG = Math.PI / 180;
@@ -54,6 +55,10 @@
     "sit-sad": { pose: "sit", eye: 0.86, eyeY: 3, lid: 0.34, slant: 24, hy: 7, tilt: -6, turn: 0.15, lookY: 4, earL: 40, earR: 34, tailAmp: 1, tailSpeed: 0.35, tailCurl: -8, breatheSpeed: 0.7, drift: 0.35, blinkEvery: 5, saccade: 0.3 },
     "sit-petted": { pose: "sit", happy: 1, earL: 9, earR: 9, purr: 1, tailAmp: 7, tailSpeed: 2, tailCurl: 2, drift: 0.4, saccade: 0 },
     "sit-startled": { pose: "sit", eye: 1.2, rough: 0.6, spark: 1, earL: -10, earR: -10, tailAmp: 0, drift: 0, blinkEvery: 30, saccade: 0 },
+
+    // --- walking: side view on four legs, head turned toward us (the rig faces
+    // right; cat.setFacing mirrors her, cat.setPace sets the leg speed)
+    walk: { pose: "walk", turn: 0.45, lookX: 2, eye: 1.02, rough: 0.9, earL: -2, earR: -4, tailAmp: 3.5, tailSpeed: 0.9, drift: 0.25, blinkEvery: 4, saccade: 0.5, breathe: 0.4 },
     held: { pose: "sit", eye: 1.16, rough: 0.7, spark: 1, drift: 0, blinkEvery: 20, saccade: 0, tailAmp: 1.5, tailSpeed: 0.8, tailBase: -86, tailCurl: -9, earL: 10, earR: 10 },
 
     // --- lying: made for the flat pose. The ear lies flat to the side most of
@@ -138,6 +143,48 @@
       hearts: [180, 150],
       tiltScale: 0.25, depth: 0.35,
       shadow: [120, 100],
+    },
+    // Side view, facing right: a potato of a cat. A high round rump, a soft dip
+    // along the back, a round chest under the head and a little belly sag
+    // between the legs. Body, legs and tail are drawn through a merge filter
+    // (furgoo) so they melt into one shape with soft joins, like the sitting
+    // silhouette. The big sitting head sits low on the chest (no neck), turned
+    // three-quarters toward us so both ring eyes show.
+    walk: {
+      origin: [0, 0],
+      pivotX: 120,
+      neck: [168, 122],
+      headScale: 0.9,
+      headCenter: [0, 0],
+      scruff: [150, 92],
+      skull: "M-60 6 C -62 -24, -38 -42, -2 -42 C 34 -43, 60 -24, 58 4 C 57 30, 34 42, 0 42 C -34 42, -58 32, -60 6 Z",
+      ears: [
+        { d: "M-55 -16 C -55 -40, -52 -58, -44 -77 C -35 -63, -27 -50, -19 -38 L -24 -8 L -50 -2 Z", pivot: [-40, -28] },
+        { d: "M54 -17 C 55 -41, 51 -57, 42 -75 C 34 -61, 26 -49, 18 -39 L 23 -8 L 50 -2 Z", pivot: [38, -29] },
+      ],
+      earRange: [-22, 42],
+      eyes: [{ x: -36, y: 4, r: 19.5 }, { x: 38, y: 2, r: 21 }],
+      ticks: [null, [68, 17]],
+      fangs: [1, 27, 1, 11],
+      body: "M44 146 C 44 125, 68 116, 86 123 C 102 129, 124 134, 146 132 C 170 129, 189 145, 187 167 C 186 184, 174 193, 160 194 C 144 195, 132 203, 112 203 C 94 203, 86 197, 72 197 C 54 197, 40 184, 40 166 C 40 158, 42 152, 44 146 Z",
+      bodyTop: 120,
+      // legs: hip x, near or far side (far legs sit a touch higher), and where
+      // in the stride they are. A lateral walk like a real cat: back left,
+      // front left, back right, front right, each a quarter cycle apart.
+      legs: [
+        { x: 80, far: true, phase: 0.5, hind: true },
+        { x: 167, far: true, phase: 0.75 },
+        { x: 70, far: false, phase: 0, hind: true },
+        { x: 156, far: false, phase: 0.25 },
+      ],
+      hip: 186, // hip/shoulder height (well inside the body, so they grow out of it)
+      stride: 10, // how far a foot swings forward/back
+      step: 6, // how high a foot lifts
+      // rises out of the rump, then hooks forward at the tip
+      tail: { base: [54, 134], angle: 236, curl: 8, curl2: 19, n: 10, len: 8.4, width: 16, tip: 9 },
+      hearts: [150, 80],
+      tiltScale: 0.6, depth: 1,
+      shadow: [120, 80],
     },
   };
 
@@ -224,7 +271,7 @@
   // soft blob instead of cross-fading. p = progress 0..1.
   // ---------------------------------------------------------------------------
   function transDur(to, fast) {
-    return fast ? 0.35 : to === "loaf" ? 0.95 : 0.8;
+    return fast ? 0.35 : to === "loaf" ? 0.95 : to === "walk" ? 0.6 : 0.8;
   }
 
   function transState(tr, p) {
@@ -261,6 +308,14 @@
       <filter id="fur${id}" x="-20%" y="-20%" width="140%" height="140%">
         <feTurbulence type="fractalNoise" baseFrequency="0.028" numOctaves="2" seed="4" result="wob" />
         <feDisplacementMap in="SourceGraphic" in2="wob" scale="5" xChannelSelector="R" yChannelSelector="G" result="w" />
+        <feTurbulence class="boil" type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="1" result="grain" />
+        <feDisplacementMap in="w" in2="grain" scale="3.2" xChannelSelector="R" yChannelSelector="G" />
+      </filter>
+      <filter id="furgoo${id}" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+        <feGaussianBlur in="SourceGraphic" stdDeviation="3.2" result="soft" />
+        <feColorMatrix in="soft" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -10" result="merged" />
+        <feTurbulence type="fractalNoise" baseFrequency="0.028" numOctaves="2" seed="4" result="wob" />
+        <feDisplacementMap in="merged" in2="wob" scale="5" xChannelSelector="R" yChannelSelector="G" result="w" />
         <feTurbulence class="boil" type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="1" result="grain" />
         <feDisplacementMap in="w" in2="grain" scale="3.2" xChannelSelector="R" yChannelSelector="G" />
       </filter>
@@ -305,10 +360,11 @@
     const root = el("g", { class: `rig rig-${poseName}` }, scene);
 
     const dangle = el("g", {}, root);
-    const bodySil = el("g", { class: "sil", filter: `url(#fur${id})` }, dangle);
+    const bodySil = el("g", { class: "sil", filter: `url(#${P.legs ? "furgoo" : "fur"}${id})` }, dangle);
     const tail = el("path", { class: "tail" }, bodySil);
     const tailTip = el("circle", { class: "tail-tip", r: P.tail.tip }, bodySil);
     const body = el("path", { class: "body", d: P.body }, bodySil);
+    const legs = (P.legs || []).map((L) => el("path", { class: "leg", "stroke-width": L.far ? 14 : 17 }, bodySil));
 
     const head = el("g", { class: "head" }, dangle);
     const headSil = el("g", { class: "sil", filter: `url(#fur${id})` }, head);
@@ -325,12 +381,13 @@
 
     const ticks = el("g", { class: "ticks" }, face);
     const [tl, tr] = P.ticks;
-    ticks.innerHTML = `
-      <path d="M${tl[0]} ${tl[1]} l-9 -1" /><path d="M${tl[0] + 1} ${tl[1] + 6} l-9 2" />
-      <path d="M${tr[0]} ${tr[1]} l9 -2" /><path d="M${tr[0] - 1} ${tr[1] + 6} l9 1" />`;
+    // (no left whiskers when that side of the face is against her body)
+    ticks.innerHTML =
+      (tl ? `<path d="M${tl[0]} ${tl[1]} l-9 -1" /><path d="M${tl[0] + 1} ${tl[1] + 6} l-9 2" />` : "") +
+      `<path d="M${tr[0]} ${tr[1]} l9 -2" /><path d="M${tr[0] - 1} ${tr[1] + 6} l9 1" />`;
     const fangs = el("path", { class: "fangs", d: fangsPath(P.fangs[3]) }, face);
 
-    return { P, root, dangle, tail, tailTip, body, head, earGroup, ears, face, eyes, ticks, fangs };
+    return { P, root, dangle, tail, tailTip, body, legs, head, earGroup, ears, face, eyes, ticks, fangs };
   }
 
 
@@ -343,7 +400,8 @@
     container.appendChild(svg);
     const defs = buildDefs(svg, id);
     const scene = el("g", { transform: "translate(0 16)" }, svg);
-    const rigs = { sit: buildRig(scene, defs, "sit", id), loaf: buildRig(scene, defs, "loaf", id) };
+    const rigs = {};
+    for (const name in POSES) rigs[name] = buildRig(scene, defs, name, id);
 
     // ---- state ----
     let stateName = STATES[opts.state] ? opts.state : "sit";
@@ -357,12 +415,14 @@
     const target = { ...BASE };
     const cur = { ...BASE };
     let t = 0, last = performance.now();
-    let tailPhase = 0, breathPhase = 0, purrPhase = 0;
+    let tailPhase = 0, breathPhase = 0, purrPhase = 0, walkPhase = 0;
     let blinkT = -1, nextBlink = rand(2, 5);
     const glance = { x: 0, y: 0, tx: 0, ty: 0 };
     let nextGlance = rand(1, 3);
     let earTwitch = 0, nextTwitch = rand(4, 10);
     let held = false;
+    let pace = 40; // walking speed (px/s) the legs keep up with
+    let facing = 1;
     const vel = { x: 0, y: 0 };
     // where she was grabbed (scene coords) and by what: "head" | "body"
     let grip = { part: "head", x: 120, y: 54, from: "sit" };
@@ -373,6 +433,7 @@
       stretch: { x: 1, v: 0 },
       squash: { x: 1, v: 0 },
       earFlop: { x: 0, v: 0 },
+      face: { x: 1, v: 0 }, // walking: 1 = facing right, -1 = left
       offX: { x: 0, v: 0 }, // moves the grabbed point under the hand
       offY: { x: 0, v: 0 },
       sag: { x: 0, v: 0 }, // 1 = held around the belly like a sack
@@ -399,6 +460,10 @@
       tailPhase += dt * cur.tailSpeed * 1.9;
       breathPhase += dt * 1.55 * cur.breatheSpeed;
       purrPhase += dt * 160;
+      // legs: a foot on the ground slides back on average stride*4/π per cycle,
+      // so this rate keeps the feet from skating over the ground
+      walkPhase += (dt * pace * Math.PI) / (2 * POSES.walk.stride);
+      spring(sp.face, facing, 120, 16, dt); // turning around: a quick flip
 
       // blinking
       nextBlink -= dt;
@@ -475,7 +540,7 @@
 
       fangs += ((fangsOn ? 1 : 0) - fangs) * (1 - Math.exp(-dt * 6));
 
-      for (const name of ["sit", "loaf"]) {
+      for (const name in rigs) {
         const R = rigs[name];
         const ts = tp && tp[name];
         const visible = ts ? ts.op > 0.001 : name === shown;
@@ -495,6 +560,10 @@
       const baseY = P.bodyTop + (T.base[1] - P.bodyTop) * stretch;
       let x = ox + (W ? lerp(T.base[0], W.base[0], k) : T.base[0]);
       let y = oy + (W ? lerp(baseY, W.base[1], k) : baseY);
+      if (P.legs) {
+        const G = gait(); // the tail root rides with the rocking body
+        y += G.bob + G.dy(x);
+      }
       let a = (W ? lerp(T.angle + cur.tailBase, W.angle, k) : T.angle + cur.tailBase) * DEG;
       const pts = [[x, y]];
       for (let i = 1; i <= T.n; i++) {
@@ -512,6 +581,27 @@
       return pts;
     }
 
+    // Walking body motion, so it isn't stiff: the body bobs and squashes twice
+    // per stride, rocks nose-up / nose-down, and the head, ears and tail follow
+    // a beat later, like loose, soft parts.
+    function gait() {
+      const m = clamp(pace / 25, 0, 1);
+      const w = walkPhase;
+      const pitch = 0.7 * m * Math.sin(2 * w - 0.6); // deg, + = nose down
+      return {
+        m,
+        bob: 1 * m * Math.cos(2 * w), // px down
+        squash: 0.012 * m * Math.cos(2 * w), // flatter when low
+        pitch,
+        // how far a point at x moves down from the rocking
+        dy: (x) => (x - 120) * Math.sin(pitch * DEG),
+        nod: 1.1 * m * Math.cos(2 * w - 1.2), // the head lags behind the body
+        roll: 1.2 * m * Math.sin(w - 0.5), // a slow bobble from side to side
+        sway: 0.4 * m * Math.sin(2 * w - 1),
+        earFlop: 2.5 * m * Math.cos(2 * w - 1.9),
+      };
+    }
+
     function apply(R, name, blink, ts) {
       const P = R.P;
       const [ox, oy] = P.origin;
@@ -526,9 +616,34 @@
       const sit = name === "sit";
       const sag = sit ? sp.sag.x : 0;
 
+      // walking: every foot goes round a flat loop (forward through the air,
+      // back along the ground); the body bobs twice per cycle. The far legs
+      // are drawn a little higher and thinner.
+      const G = P.legs ? gait() : null;
+      const bob = G ? G.bob : 0;
+      if (G) {
+        P.legs.forEach((L, i) => {
+          const a = walkPhase + L.phase * 2 * Math.PI;
+          const lift = Math.max(0, Math.sin(a));
+          // the foot swings forward a bit faster than it pushes back
+          const fx = L.x - P.stride * Math.cos(a + 0.35 * Math.sin(a)) * G.m;
+          const up = P.step * lift * lift * (3 - 2 * lift) * G.m;
+          // the hip/shoulder rides with the body and rolls up with its leg
+          const hipY = P.hip - (L.far ? 4 : 0) + bob + G.dy(L.x) - up * 0.15;
+          const footY = ground - 7 - (L.far ? 3 : 0) - up;
+          // soft knees: hind legs bend back, front legs forward, more when lifted
+          const kx = (L.x + fx) / 2 + (L.hind ? -1 : 1) * (2 + 3.5 * lift * G.m);
+          const ky = (hipY + footY) / 2;
+          R.legs[i].setAttribute("d", `M${f2(L.x)} ${f2(hipY)} Q${f2(kx)} ${f2(ky)} ${f2(fx)} ${f2(footY)}`);
+        });
+      }
+
       // body stretch from the neck when held (sit only)
       const stretch = sit ? sp.stretch.x : 1;
-      R.body.setAttribute("transform", `translate(${ox} ${oy}) translate(0 ${P.bodyTop}) scale(1 ${stretch.toFixed(4)}) translate(0 ${-P.bodyTop})`);
+      const walkBody = G
+        ? `translate(0 ${f2(bob)}) rotate(${f2(G.pitch)} 120 170) translate(120 205) scale(${(1 + 0.6 * G.squash).toFixed(4)} ${(1 - G.squash).toFixed(4)}) translate(-120 -205) `
+        : "";
+      R.body.setAttribute("transform", `${walkBody}translate(${ox} ${oy}) translate(0 ${P.bodyTop}) scale(1 ${stretch.toFixed(4)}) translate(0 ${-P.bodyTop})`);
 
       // tail: chain of segments
       const T = P.tail;
@@ -551,7 +666,9 @@
       }
       const sw = sit ? sp.swing.x : sp.swing.x * 0.3;
       const offX = sp.offX.x, offY = sp.offY.x;
-      R.root.setAttribute("transform", `translate(${f2(purr)} 0)`);
+      // walking left is the same rig mirrored
+      const flip = P.legs ? `translate(120 0) scale(${f2(sp.face.x)} 1) translate(-120 0)` : "";
+      R.root.setAttribute("transform", `translate(${f2(purr)} 0) ${flip}`);
       R.dangle.setAttribute(
         "transform",
         `translate(${f2(offX)} ${f2(offY)}) rotate(${f2(sw)} ${f2(A[0])} ${f2(A[1])}) ` +
@@ -567,9 +684,10 @@
       const lookX = cur.lookX + glance.x;
       const lookY = cur.lookY + glance.y + 3 * sag;
       const counter = sit ? -sp.swing.x * (0.6 - 0.8 * sag) : 0;
-      const tilt = (cur.tilt + idleTilt + wiggleTilt + lookX * 0.5) * P.tiltScale + counter;
-      const hx = (cur.hx + lookX * 0.4 + drift * 0.8 * Math.sin(t * 0.29)) * (sit ? 1 : 0.4);
-      const hy = (cur.hy + drift * 0.7 * Math.sin(t * 0.5) - breath * 1.1 * cur.breathe - Math.abs(wiggleTilt) * 0.25 + 9 * sag) * (sit ? 1 : 0.4);
+      const tilt = (cur.tilt + idleTilt + wiggleTilt + lookX * 0.5) * P.tiltScale + counter + (G ? G.roll + G.pitch * 0.5 : 0);
+      const hx = (G ? G.sway : 0) + (cur.hx + lookX * 0.4 + drift * 0.8 * Math.sin(t * 0.29)) * (sit ? 1 : 0.4);
+      const nod = G ? G.nod + G.dy(P.neck[0]) * 0.8 : 0;
+      const hy = nod + (cur.hy + drift * 0.7 * Math.sin(t * 0.5) - breath * 1.1 * cur.breathe - Math.abs(wiggleTilt) * 0.25 + 9 * sag) * (sit ? 1 : 0.4);
       R.head.setAttribute(
         "transform",
         `translate(${f2(ox + P.neck[0] + hx)} ${f2(oy + P.neck[1] + hy)}) rotate(${f2(tilt)}) scale(${P.headScale || 1}) translate(${P.headCenter[0]} ${P.headCenter[1]})`,
@@ -579,7 +697,7 @@
       // gets narrower and the ears shift the other way
       const turn = clamp(cur.turn + lookX / 7, -1, 1) * P.depth;
       R.earGroup.setAttribute("transform", `translate(${f2(-turn * 4)} ${f2(-lookY * 0.35)})`);
-      const flop = sp.earFlop.x;
+      const flop = sp.earFlop.x + (G ? G.earFlop : 0);
       const [earMin, earMax] = P.earRange;
       R.ears.forEach((ear, i) => {
         const left = i === 0 && R.ears.length > 1;
@@ -680,12 +798,22 @@
         const from = trans ? trans.to : shown;
         let part;
         // lying: the face is the low front strip, plus the ear corner
-        if (from === "loaf") part = (gx > 45 && gy > 168) || gx > 175 ? "head" : "body";
+        if (from === "walk") {
+          const lx = sp.face.x < 0 ? 240 - gx : gx; // undo the mirror
+          part = lx > 112 && gy < 158 ? "head" : "body";
+        } else if (from === "loaf") part = (gx > 45 && gy > 168) || gx > 175 ? "head" : "body";
         else part = on(".head") || gy < 118 ? "head" : "body";
         grip = { part, x: gx, y: gy, from };
         return part;
       },
       setFangs(on) { fangsOn = !!on; },
+      // walking: which way she faces (1 right, -1 left) and how fast she goes
+      setFacing(dir) {
+        facing = dir < 0 ? -1 : 1;
+        // not walking yet: no turn-around, just face that way
+        if (shown !== "walk" || (trans && trans.to === "walk")) { sp.face.x = facing; sp.face.v = 0; }
+      },
+      setPace(pxPerSec) { pace = Math.max(0, pxPerSec); },
       get fangs() { return fangsOn; },
       // design sheet: hold a transition at one moment
       freeze({ trans: tr } = {}) {

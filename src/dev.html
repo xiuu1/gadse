@@ -40,6 +40,7 @@
     <h2>Settings</h2>
     <div class="box">
       <label class="toggle">Always on top <input type="checkbox" id="set-top" /></label>
+      <label class="toggle">Wander around <input type="checkbox" id="set-roam" /></label>
       <label class="toggle">Start with computer <input type="checkbox" id="set-autostart" /></label>
     </div>
 
@@ -63,6 +64,7 @@
     <div class="box btns">
       <button data-cmd="wake">Wake up</button>
       <button data-cmd="pet">Pet</button>
+      <button data-cmd="walk">Walk</button>
     </div>
 
     <h2>Looks</h2>
@@ -113,9 +115,11 @@
       async function loadSettings() {
         const s = await invoke("get_settings");
         $("set-top").checked = s.always_on_top;
+        $("set-roam").checked = s.roam;
         $("set-autostart").checked = s.autostart;
       }
       $("set-top").onchange = (e) => invoke("set_setting", { key: "always_on_top", value: e.target.checked });
+      $("set-roam").onchange = (e) => invoke("set_setting", { key: "roam", value: e.target.checked });
       $("set-autostart").onchange = (e) => invoke("set_setting", { key: "autostart", value: e.target.checked });
       $("look-fangs").onchange = (e) => send(`fangs:${e.target.checked ? "on" : "off"}`);
       listen("settings-changed", loadSettings);
@@ -137,7 +141,7 @@
         if (!statesBuilt && s.states) buildStates(s.states);
         $("s-pose").textContent = s.pose;
         $("s-statename").textContent = s.state;
-        $("s-state").textContent = [s.held && "held", s.sleeping && "sleeping", s.paused && "brain paused"].filter(Boolean).join(", ") || "awake";
+        $("s-state").textContent = [s.held && "held", s.walking && "walking", s.sleeping && "sleeping", s.paused && "brain paused"].filter(Boolean).join(", ") || "awake";
         $("s-next").textContent = s.paused ? "paused" : `${Math.max(0, s.next).toFixed(1)} s`;
         for (const k of ["energy", "affection"]) {
           $(`s-${k}`).textContent = `${Math.round(s[k] * 100)}%`;
