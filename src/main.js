@@ -72,6 +72,8 @@ function brainTick() {
     if (mood.energy >= 1) wakeUp(false);
     return;
   }
+  // now and then a big yawn, more often the more tired she is
+  if (Math.random() < 0.006 + 0.04 * (1 - mood.energy) ** 2 && tryYawn()) return;
   if (now < stateUntil) return;
 
   const sleepy = now > wakeGraceUntil;
@@ -236,15 +238,28 @@ function leaveMarks() {
   })();
 }
 
+// a yawn on top of whatever she's doing (sitting or lying). She doesn't
+// change pose until it's over, and doesn't yawn twice in a row.
+let lastYawn = 0;
+function tryYawn(force) {
+  const now = Date.now();
+  if (!force && (held || walk || walkStarting || sleeping || now - lastYawn < 20_000)) return false;
+  if (!cat.yawn()) return false;
+  lastYawn = now;
+  stateUntil = Math.max(stateUntil, now + 3200);
+  return true;
+}
+
 function fallAsleep() {
-  feel("lie-tired", 2500);
-  lockedUntil = Date.now() + 2500;
+  feel("lie-tired", 3200);
+  lockedUntil = Date.now() + 3200;
+  setTimeout(() => tryYawn(), 300); // one last big yawn, then she dozes off
   setTimeout(() => {
     if (held || !lying()) return;
     sleeping = true;
     // curled up with the tail around her, or all stretched out with it flat
     cat.setState(Math.random() < 0.5 ? "sleep" : "sleep-flat");
-  }, 2500);
+  }, 3200);
 }
 
 // while she sleeps, now and then a few dreamy bubbles drift up from her
@@ -262,9 +277,11 @@ function wakeUp(startled) {
     lockedUntil = Date.now() + 900;
     setTimeout(() => feel("sit", 4000), 650);
   } else {
-    feel("lie-tired", 2500);
-    lockedUntil = Date.now() + 2500;
-    setTimeout(() => feel("sit", 4000), 2200);
+    // waking up slowly: a big yawn first, still lying, then she sits up
+    feel("lie-tired", 3800);
+    lockedUntil = Date.now() + 3800;
+    setTimeout(() => tryYawn(), 500);
+    setTimeout(() => feel("sit", 4000), 3800);
   }
 }
 
@@ -572,6 +589,9 @@ function devCommand(cmd) {
     case "wake":
       brainPaused = false;
       wakeUp(true);
+      break;
+    case "yawn":
+      tryYawn(true);
       break;
     case "pet":
       brainPaused = false;

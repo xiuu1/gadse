@@ -60,6 +60,13 @@ body {
 .cat .fangs { fill: #fbf8f2; }
 
 
+/* yawning: small smooth shapes, no outlines, in quiet colours that sit softly
+   in her black face: a dusky red mouth, a slightly lighter tongue, soft
+   off-white fangs */
+.cat .mouth-in { fill: #6e3338; }
+.cat .tongue { fill: #8f4d53; }
+.cat .mouth-fangs { fill: #d9d3cb; }
+
 /* hearts when petted: small, white, chalky like her face lines */
 .cat .heart { fill: #f3f0ea; }
 

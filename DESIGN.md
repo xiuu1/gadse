@@ -6,7 +6,7 @@ A small, chunky **black cat** drawn as a soft silhouette.
 
 - **Body:** one fuzzy black shape (#141414) with no inner lines. The edge is slightly rough, like felt or fur.
 - **Sticker rim:** a thin cream outline (#fffaf2) around the whole cat. It keeps the cat readable on dark wallpapers and gives it a cozy sticker look.
-- **Face:** cream **ring eyes** carry nearly all the expression. There are two short cream whisker strokes on each side. There's no mouth. Optional tiny white vampire fangs can be switched on in the dev panel (idea stage).
+- **Face:** cream **ring eyes** carry nearly all the expression. There are two short cream whisker strokes on each side. There's no mouth (except when she yawns). Optional tiny white vampire fangs can be switched on in the dev panel (idea stage).
 - **Accents:** small white hearts when petted, no outline, chalky like her face lines (the same line boil, each one a little lopsided); they pop in with a little overshoot, float up with a gentle sway and tilt, slow down, then shrink a little and fade, and soft blue "thinking" dots when dreamy. No blush, no brow marks.
 - **Motion:** slow and soft. She breathes all the time, and her tail sways gently. When she changes pose there's a little squash, never a hard cut.
 
@@ -53,7 +53,8 @@ Two hidden values drive her behaviour:
 - *Later:* she reacts when the cursor is near her and swipes at it.
 
 ## Idle behaviours
-- **Now:** look around, dreamy stare with thinking dots, ear twitch, tail swish, lying down, sleeping.
+- **Now:** look around, dreamy stare with thinking dots, ear twitch, tail swish, yawning, lying down, sleeping.
+- **Yawning** (sitting or lying, on top of whatever she's doing): her eyes squeeze shut into the closed arcs while she breathes in and tips her head back: her head looks shorter (its top sinks back toward the chin), the ears fold back and get small, the eyes move up toward the top of her head with their outer ends curving down, and the whiskers dip at the sides. Her mouth opens slowly and wide, moving up into her face while her eyes move up to make room, holds there a moment, then closes fairly quickly. Her eyes stay squeezed shut until the mouth is closed, then open straight back to how they were (no half-open lids), and an ear flicks. The mouth is small, smooth filled shapes with no outlines, in quiet colours that don't call attention to themselves: a dusky red opening (a soft egg, a little wider near the top), a slightly lighter tongue lying in the bottom of it and four tiny soft off-white fangs for depth. It stays inside her head (no dropping chin). She yawns more the more tired she is, once more right before she dozes off, and when she wakes up slowly.
 - **Roaming** (setting "Wander around", on by default): when she's sitting and has energy she sometimes gets up and walks a little way left or right along the line she's sitting on, staying on her screen. Walking tires her a bit faster. Clicking, grabbing or right-clicking her stops her.
 - **Later:**
   - wander along the bottom of the screen (drop down to it first)

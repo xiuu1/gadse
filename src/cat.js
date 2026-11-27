@@ -15,6 +15,7 @@
 //   cat.setHeld(bool), cat.setVelocity(vx, vy)   (px/s while held)
 //   cat.footDrop(), cat.fall(dy, onMove)   (letting go: she drops onto a spot below her feet)
 //   cat.setFacing(dir), cat.setPace(pxPerSec)   (walking)
+//   cat.yawn() (sitting or lying; false if she can't right now)
 //   cat.blink(), cat.twitchEar(), cat.bump(), cat.heart(side), cat.dream(n), cat.setFangs(bool)
 (function () {
   const DEG = Math.PI / 180;
@@ -111,6 +112,12 @@
       eyes: [{ x: -36, y: 4, r: 19.5 }, { x: 38, y: 2, r: 21 }],
       ticks: [[-66, 20], [68, 17]],
       fangs: [1, 27, 1, 11], // x, y, scale, half the gap between the fangs
+      // yawning: where the mouth opens (top middle), how wide and deep it gets
+      // at most, how far it moves up into the face while open, how far the
+      // eyes move up, and how far the head lifts (px). With the head tipped
+      // back the ears fold back toward their roots (earRoot: their base line)
+      // and sink a little (earDrop).
+      yawn: { x: 1, y: 19, w: 25, h: 18, up: 10, eyeUp: 12, lift: 6, earRoot: -22, earDrop: 7, chin: 42 },
       body: "M-21 124 C -23 160, -30 196, -30 216 C -30 230, -16 231, 1 231 C 17 231, 30 229, 29 214 C 28 194, 22 160, 20 124 Z",
       bodyTop: 124,
       // front legs for scratching: chunky, they grow out of the top of the
@@ -153,6 +160,8 @@
       eyes: [{ x: -21, y: 1, r: 13 }, { x: 31, y: 0, r: 13.5 }],
       ticks: [[-46, 9], [59, 4]],
       fangs: [5, 15.5, 0.95, 9.5], // x, y, scale, half the gap between the fangs
+      // a smaller mouth (the head is drawn 1.4x), it has to fit in the flat head
+      yawn: { x: 5, y: 8.5, w: 11.5, h: 10, up: 5, eyeUp: 7.5, lift: 6, earRoot: -10, earDrop: 3, chin: 23 },
       // round dome, its underside bulging down too
       body: "M14 186 C 16 166, 38 144, 64 134 C 82 127, 96 124, 110 124 C 136 124, 160 137, 173 155 C 184 170, 187 188, 180 201 C 170 216, 140 222, 104 222 C 66 222, 30 214, 19 204 C 13 198, 12 192, 14 186 Z",
       bodyTop: 126,
@@ -291,6 +300,37 @@
   }
 
   const lerp = (a, b, k) => a + (b - a) * k;
+
+  // ---------------------------------------------------------------------------
+  // Yawning mouth: small, smooth, filled shapes with no outlines. The opening
+  // is a soft egg, a little wider near the top; inside it a tongue lies in the
+  // bottom and four tiny fangs point in from the edge, for depth (both are
+  // clipped to the opening). o = how open (0..1); W, H = its size at full
+  // stretch.
+  // ---------------------------------------------------------------------------
+  function mouthShape(W, H, o) {
+    const hw = (W * (0.6 + 0.4 * smooth(0, 0.7, o))) / 2, h = H * o;
+    const k = 0.5523, my = 0.42 * h; // widest point, a little above the middle
+    const d =
+      `M0 0 C${f2(k * hw)} 0 ${f2(hw)} ${f2(my - k * my)} ${f2(hw)} ${f2(my)} ` +
+      `C${f2(hw)} ${f2(my + k * (h - my))} ${f2(k * hw)} ${f2(h)} 0 ${f2(h)} ` +
+      `C${f2(-k * hw)} ${f2(h)} ${f2(-hw)} ${f2(my + k * (h - my))} ${f2(-hw)} ${f2(my)} ` +
+      `C${f2(-hw)} ${f2(my - k * my)} ${f2(-k * hw)} 0 0 0 Z`;
+    // fangs: two at the top pointing down, two smaller at the bottom pointing
+    // up; they start just outside the edge (the clip trims them) and grow in
+    // as the mouth opens
+    // (shrinking faster than the mouth, so the little lying mouth isn't crowded)
+    const s = Math.min(1.4, (W * W) / 220) * smooth(0.2, 0.65, o);
+    const edge = (r) => Math.sqrt(Math.max(0, 1 - r * r));
+    let fangs = "";
+    for (const side of [-1, 1]) {
+      const ux = side * hw * 0.5, uy = my * (1 - edge(0.5));
+      fangs += `M${f2(ux - 1.6 * s)} ${f2(uy - 1)} L${f2(ux + 1.6 * s)} ${f2(uy - 1)} L${f2(ux + side * 0.2 * s)} ${f2(uy + 3.2 * s)} Z `;
+      const lx = side * hw * 0.42, ly = my + (h - my) * edge(0.42);
+      fangs += `M${f2(lx - 1.2 * s)} ${f2(ly + 1)} L${f2(lx + 1.2 * s)} ${f2(ly + 1)} L${f2(lx - side * 0.15 * s)} ${f2(ly - 2.2 * s)} Z `;
+    }
+    return { d, hw, h, fangs };
+  }
 
   // a filled limb along a quadratic curve from (x0,y0) via (cx,cy) to (x1,y1),
   // w0 wide at the start and w1 at the end, with a round end
@@ -436,6 +476,20 @@
       `<path d="M${tr[0]} ${tr[1]} l9 -2" /><path d="M${tr[0] - 1} ${tr[1] + 6} l9 1" />`;
     const fangs = el("path", { class: "fangs", d: fangsPath(P.fangs[3]) }, face);
 
+    let mouth = null;
+    if (P.yawn) {
+      const clipId = `mclip${id}${poseName}`;
+      const clip = el("path", {}, el("clipPath", { id: clipId }, defs));
+      const g = el("g", { class: "mouth" }, face);
+      const inner = el("g", { "clip-path": `url(#${clipId})` }, g);
+      mouth = {
+        g, clip,
+        inside: g.insertBefore(el("path", { class: "mouth-in" }), inner),
+        tongue: el("ellipse", { class: "tongue" }, inner),
+        teeth: el("path", { class: "mouth-fangs" }, inner),
+      };
+    }
+
     // front legs for scratching, drawn in front of the head. Their own
     // silhouette is merged (furgoo) so leg and paw are one soft shape, and the
     // wide top melts into the chest (same ink).
@@ -451,7 +505,7 @@
       arms.sil = armSil;
     }
 
-    return { P, root, dangle, tail, tailTip, body, legs, feet, arms, head, earGroup, ears, face, eyes, ticks, fangs };
+    return { P, root, dangle, tail, tailTip, body, legs, feet, arms, head, earGroup, ears, face, eyes, ticks, fangs, mouth };
   }
 
 
@@ -664,12 +718,46 @@
     // frame, like walking does (so there's no jump when the window catches up)
     const fall = { y: 0, v: 0, on: false, onMove: null };
 
+    // yawning: a one-off on top of whatever state she's in. yawn = { t0, dur,
+    // side, big } while it plays; Y holds this frame's amounts (see yawnFrame)
+    let yawn = null;
+    const Y = { open: 0, raise: 0, pitch: 0, squint: 0, lift: 0, ear: 0, tilt: 0, inhale: 0 };
+
     function setTargets(name, overrides) {
       const { pose: _p, ...params } = STATES[name];
       Object.assign(target, BASE, params, overrides);
     }
     setTargets(stateName, {});
     Object.assign(cur, target);
+
+    // A cat's yawn: her eyes squeeze shut while she breathes in and tips her
+    // head back, her ears fold back; the mouth opens slowly, moving up into her
+    // face as the eyes move up out of its way, and holds there a moment; then
+    // it closes fairly quickly and the head settles. Once the mouth is shut the
+    // eyes open again, straight back to how they were (no half-open lids).
+    function yawnFrame(dt) {
+      for (const k in Y) Y[k] = 0;
+      if (!yawn) return;
+      const p = frozen.yawn != null ? frozen.yawn : (t - yawn.t0) / yawn.dur;
+      if (p >= 1) {
+        yawn = null;
+        earTwitch = 0.8; // a little flick of the ear to finish
+        return;
+      }
+      const hold = (a, b, c, d) => smooth(a, b, p) * (1 - smooth(c, d, p));
+      Y.open = yawn.big * hold(0.12, 0.46, 0.66, 0.84);
+      Y.raise = hold(0.1, 0.44, 0.68, 0.88); // mouth up, eyes up
+      // squeezed shut until the mouth is closed
+      Y.squint = hold(0.05, 0.28, 0.85, 0.9);
+      Y.lift = hold(0.02, 0.42, 0.66, 0.97);
+      Y.inhale = hold(0, 0.42, 0.58, 0.9);
+      Y.ear = 6 * hold(0.08, 0.4, 0.64, 0.92);
+      Y.tilt = yawn.side * 3 * Y.lift;
+      // the head tips back: the middle of the face (the mouth) comes up the
+      // most, the eyes a little less, the whiskers at the sides least; the
+      // ears fold back and the face foreshortens
+      Y.pitch = hold(0.04, 0.42, 0.66, 0.95);
+    }
 
     // ---- per-frame ----
     function frame(now) {
@@ -691,9 +779,11 @@
       scratchPhase += (dt * 2 * Math.PI) / 2.8; // one stroke per paw every 2.8 s
       spring(sp.face, facing, 120, 16, dt); // turning around: a quick flip
 
+      yawnFrame(dt);
+
       // blinking
       nextBlink -= dt;
-      if (nextBlink <= 0 && blinkT < 0 && cur.closed < 0.5 && cur.happy < 0.5) {
+      if (nextBlink <= 0 && blinkT < 0 && !yawn && cur.closed < 0.5 && cur.happy < 0.5) {
         blinkT = 0;
         nextBlink = cur.blinkEvery * rand(0.6, 1.5);
         if (Math.random() < 0.18) nextBlink = 0.32;
@@ -868,8 +958,9 @@
       const purr = cur.purr * Math.sin(purrPhase) * 0.45;
 
       const sq = sp.squash.x * (1 - sp.jiggle.x);
-      const bodyScaleY = sq * (1 + 0.014 * cur.breathe * breath) * ts.sy;
-      const bodyScaleX = (1 / Math.sqrt(Math.max(0.5, sq))) * ts.sx;
+      // a yawn starts with a deep breath in: she grows a touch taller
+      const bodyScaleY = sq * (1 + 0.014 * cur.breathe * breath + 0.022 * Y.inhale) * ts.sy;
+      const bodyScaleX = (1 / Math.sqrt(Math.max(0.5, sq))) * (1 - 0.008 * Y.inhale) * ts.sx;
 
       const ground = 231;
       const sit = name === "sit";
@@ -981,13 +1072,19 @@
       const counter = sit ? -sp.swing.x * (0.6 - 0.8 * sag) : 0;
       const sk = R.arms ? clamp(cur.scratch, 0, 1) : 0;
       // her head leans a little toward the paw that's pulling
-      const tilt = (cur.tilt + idleTilt + wiggleTilt + lookX * 0.5) * P.tiltScale + counter + (G ? G.roll + G.pitch * 0.5 : 0) + sk * 2.5 * Math.sin(scratchPhase);
+      const tilt = (cur.tilt + idleTilt + wiggleTilt + lookX * 0.5) * P.tiltScale + counter + (G ? G.roll + G.pitch * 0.5 : 0) + sk * 2.5 * Math.sin(scratchPhase) + Y.tilt;
       const hx = (G ? G.sway : 0) + (cur.hx + lookX * 0.4 + drift * 0.8 * Math.sin(t * 0.29)) * (sit ? 1 : 0.4);
       const nod = G ? G.nod + G.dy(P.neck[0]) * 0.8 : 0;
-      const hy = nod + (cur.hy + drift * 0.7 * Math.sin(t * 0.5) - breath * 1.1 * cur.breathe - Math.abs(wiggleTilt) * 0.25 + 9 * sag) * (sit ? 1 : 0.4);
+      const yawnUp = P.yawn ? P.yawn.lift * Y.lift : 0; // chin up
+      const hy = nod + (cur.hy + drift * 0.7 * Math.sin(t * 0.5) - breath * 1.1 * cur.breathe - Math.abs(wiggleTilt) * 0.25 + 9 * sag) * (sit ? 1 : 0.4) - yawnUp;
+      // tipped back (yawning), the head looks shorter: the top of it sinks
+      // back toward the chin, which stays where it is
+      const headBack = P.yawn && Y.pitch > 0.001
+        ? ` translate(0 ${P.yawn.chin}) scale(1 ${f2(1 - 0.12 * Y.pitch)}) translate(0 ${-P.yawn.chin})`
+        : "";
       R.head.setAttribute(
         "transform",
-        `translate(${f2(ox + P.neck[0] + hx)} ${f2(oy + P.neck[1] + hy)}) rotate(${f2(tilt)}) scale(${P.headScale || 1}) translate(${P.headCenter[0]} ${P.headCenter[1]})`,
+        `translate(${f2(ox + P.neck[0] + hx)} ${f2(oy + P.neck[1] + hy)}) rotate(${f2(tilt)}) scale(${P.headScale || 1}) translate(${P.headCenter[0]} ${P.headCenter[1]})${headBack}`,
       );
 
       // scratching: each paw presses on the glass high up, drags slowly down
@@ -1052,32 +1149,40 @@
       // depth: turning the head slides the face over the skull, the far eye
       // gets narrower and the ears shift the other way
       const turn = clamp(cur.turn + lookX / 7, -1, 1) * P.depth;
-      R.earGroup.setAttribute("transform", `translate(${f2(-turn * 4)} ${f2(-lookY * 0.35)})`);
+      const YW = P.yawn, pk = YW ? Y.pitch : 0;
+      const earBack = YW
+        ? ` translate(0 ${f2(YW.earDrop * pk + YW.earRoot)}) scale(1 ${f2(1 - 0.34 * pk)}) translate(0 ${-YW.earRoot})`
+        : "";
+      R.earGroup.setAttribute("transform", `translate(${f2(-turn * 4)} ${f2(-lookY * 0.35)})${earBack}`);
       const flop = sp.earFlop.x + (G ? G.earFlop : 0);
       const [earMin, earMax] = P.earRange;
       R.ears.forEach((ear, i) => {
         const left = i === 0 && R.ears.length > 1;
         const tw = !left ? earTwitch * 16 * Math.sin((1 - earTwitch) * 18) : 0;
         // "outward" angle, clamped so the ear stays on the head
-        const out = clamp((left ? cur.earL : cur.earR) + flop + tw, earMin, earMax);
+        const out = clamp((left ? cur.earL : cur.earR) + flop + tw + Y.ear, earMin, earMax);
         const ang = left ? -out : out;
         ear.g.setAttribute("transform", `rotate(${f2(ang)} ${ear.pivot[0]} ${ear.pivot[1]})`);
       });
 
       // eyes
       const lidAmt = clamp(Math.max(cur.lid, blink), 0, 1);
-      const closed = cur.closed;
+      // yawning: squeezed shut (the closed arcs) and moved up, out of the way
+      // of the mouth
+      const closed = Math.max(cur.closed, Y.squint);
+      const squeezeY = P.yawn ? -P.yawn.eyeUp * Math.max(Y.raise, 0.45 * Y.pitch) : 0;
       const shapeFade = clamp(Math.max(cur.happy, closed), 0, 1);
       R.eyes.forEach((E) => {
         const far = Math.sign(turn) === E.side ? Math.abs(turn) : 0; // eye on the side we turn towards
         const near = Math.sign(turn) === -E.side ? Math.abs(turn) : 0;
         const sx = cur.eye * (1 - 0.3 * far + 0.07 * near);
-        const sy = cur.eye * (1 - 0.06 * far + 0.04 * near) * (P.eyeAspect || 1);
+        const sy = cur.eye * (1 - 0.06 * far + 0.04 * near) * (P.eyeAspect || 1) * (1 - 0.14 * pk);
         const ex = E.x + E.side * cur.eyeGap + lookX + turn * 9 + E.side * far * 3;
-        const ey = E.y + cur.eyeY + lookY;
-        E.g.setAttribute("transform", `translate(${f2(ex)} ${f2(ey)}) scale(${sx.toFixed(3)} ${sy.toFixed(3)})`);
+        const ey = E.y + cur.eyeY + lookY + squeezeY;
+        E.g.setAttribute("transform", `translate(${f2(ex)} ${f2(ey)}) rotate(${f2(E.side * 10 * pk)}) scale(${sx.toFixed(3)} ${sy.toFixed(3)})`);
         E.outer.setAttribute("d", ringPath(E.r, E.seed, cur.rough, t));
-        E.open.style.opacity = (1 - shapeFade).toFixed(3);
+        // (the rings are fully gone well before a yawn's squeeze is complete)
+        E.open.style.opacity = ((1 - shapeFade) * (1 - smooth(0.6, 0.9, Y.squint))).toFixed(3);
         E.lid.setAttribute("height", f2((E.r * 2.5 + 12) * lidAmt));
         E.lid.setAttribute("transform", `rotate(${f2(E.side * cur.slant)})`);
         E.happy.style.opacity = clamp(cur.happy, 0, 1).toFixed(3);
@@ -1085,16 +1190,38 @@
         E.spark.style.opacity = clamp(cur.spark * (1 - shapeFade), 0, 1).toFixed(3);
       });
 
-      R.ticks.setAttribute("transform", `translate(${f2(turn * 7)} 0)`);
+      R.ticks.setAttribute("transform", `translate(${f2(turn * 7)} ${f2(0.3 * squeezeY + 2 * pk)})`);
       R.ticks.style.opacity = (0.85 * (1 - clamp(cur.closed, 0, 1) * 0.4)).toFixed(3);
 
-      R.fangs.style.opacity = fangs.toFixed(3);
-      R.fangs.style.display = fangs > 0.001 ? "" : "none";
+      // the little vampire fangs give way to the open mouth
+      const fangsShown = fangs * (1 - smooth(0, 0.25, Y.open));
+      R.fangs.style.opacity = fangsShown.toFixed(3);
+      R.fangs.style.display = fangsShown > 0.001 ? "" : "none";
       const [fx, fy, fs] = P.fangs;
       R.fangs.setAttribute(
         "transform",
         `translate(${f2(fx + lookX + turn * 9)} ${f2(fy + cur.eyeY * 0.6 + lookY * 0.5)}) scale(${f2(fs * (0.6 + 0.4 * fangs))})`,
       );
+
+      // yawning mouth: it moves up into the face as it opens
+      if (R.mouth) {
+        const on = Y.open > 0.015;
+        const M = R.mouth;
+        M.g.style.display = on ? "" : "none";
+        if (on) {
+          const mx = YW.x + lookX * 0.6 + turn * 9, my = YW.y - YW.up * Y.raise + cur.eyeY * 0.5 + lookY * 0.4;
+          const m = mouthShape(YW.w, YW.h, Y.open);
+          M.g.setAttribute("transform", `translate(${f2(mx)} ${f2(my)})`);
+          M.inside.setAttribute("d", m.d);
+          M.clip.setAttribute("d", m.d);
+          M.teeth.setAttribute("d", m.fangs);
+          // the tongue lies in the bottom of the mouth
+          M.tongue.setAttribute("cx", "0");
+          M.tongue.setAttribute("cy", f2(m.h));
+          M.tongue.setAttribute("rx", f2(m.hw * 0.75));
+          M.tongue.setAttribute("ry", f2(m.h * 0.42));
+        }
+      }
     }
 
     // line boil: re-seed the grain a few times per second
@@ -1132,6 +1259,7 @@
       },
       setPose(p) {
         if (p === pose) return;
+        yawn = null; // changing pose swallows a yawn
         if (trans) shown = trans.to; // a new change of mind finishes the old one
         pose = p;
         frozen.trans = null;
@@ -1187,7 +1315,11 @@
       setPace(pxPerSec) { pace = Math.max(0, pxPerSec); },
       get fangs() { return fangsOn; },
       // design sheet: hold a transition at one moment
-      freeze({ trans: tr } = {}) {
+      freeze({ trans: tr, yawn: yp } = {}) {
+        if (yp != null) {
+          yawn = { t0: t, dur: 2.8, side: 1, big: 1 };
+          frozen.yawn = yp;
+        }
         if (tr) {
           const [from, to, p] = tr;
           shown = from;
@@ -1228,11 +1360,21 @@
           sp.squash.x = 0.84; // land
           sp.squash.v = 0;
         }
-        if (h) fall.on = false; // caught mid-air
+        if (h) { fall.on = false; yawn = null; } // caught mid-air; picked up mid-yawn
         held = h;
       },
       setVelocity(vx, vy) { vel.x = vx; vel.y = vy; },
       blink() { blinkT = 0; },
+      // a big yawn, sitting or lying; false if she can't right now (walking,
+      // held, asleep, mid-transition, already yawning...)
+      yawn() {
+        if (yawn || held || fall.on || trans || !POSES[shown].yawn) return false;
+        if (cur.closed > 0.4 || cur.happy > 0.4 || cur.scratch > 0.2) return false;
+        yawn = { t0: t, dur: rand(2.5, 3.1), side: Math.random() < 0.5 ? -1 : 1, big: rand(0.88, 1) };
+        blinkT = -1;
+        return true;
+      },
+      get yawning() { return !!yawn; },
       twitchEar() { earTwitch = 1; },
       bump(amount = 1) { sp.squash.v -= 1.6 * amount; },
       // a heart floats up from her (side: -1 left / 1 right, leans that way)
