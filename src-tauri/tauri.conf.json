@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Gadse",
+  "productName": "gadse",
   "version": "0.1.0",
   "identifier": "com.gadse.desktopcat",
   "build": {
@@ -12,9 +12,9 @@
     "windows": [
       {
         "label": "main",
-        "title": "Gadse",
+        "title": "gadse",
         "width": 460,
-        "height": 476,
+        "height": 620,
         "transparent": true,
         "decorations": false,
         "resizable": false,

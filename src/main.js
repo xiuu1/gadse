@@ -61,6 +61,7 @@ function brainTick() {
   mood.energy = clamp01(mood.energy + (sleeping ? 1 / 150 : -1 / 480));
   mood.affection = clamp01(mood.affection - 1 / 1200);
 
+  if (!brainPaused) fangTick();
   if (held || brainPaused || now < lockedUntil) return;
 
   if (sleeping) {
@@ -77,6 +78,23 @@ function brainTick() {
   const next = chooseState();
   const calm = next === "sit" || next === "lie";
   feel(next, calm ? rand(4000, 9000) : rand(6000, 14000));
+}
+
+// ---------------------------------------------------------------------------
+// Fangs: every now and then she's a little vampire for a while. Long phases:
+// usually hours without, then half an hour to an hour and a half with fangs.
+// ---------------------------------------------------------------------------
+const fangPhase = { on: false, until: 0 };
+function nextFangPhase(on) {
+  fangPhase.on = on;
+  fangPhase.until = Date.now() + (on ? rand(30, 90) : rand(90, 240)) * 60_000;
+  cat.setFangs(on);
+}
+nextFangPhase(Math.random() < 0.1); // rarely already a vampire when she starts
+
+function fangTick() {
+  // don't grow or lose fangs while being looked at closely (held)
+  if (!held && Date.now() > fangPhase.until) nextFangPhase(!fangPhase.on);
 }
 
 function fallAsleep() {
@@ -175,9 +193,12 @@ function endHeld() {
 //
 // The window never resizes (that flickers): it is permanently PAD larger than the
 // cat on every side so swinging parts always fit, and everything outside the cat
-// is click-through (see the hover loop below).
+// is click-through (see the hover loop below). There is extra room below: picked
+// up by the head while lying, she hangs from her head with the hand down at her
+// face, so her body and tail reach ~200 px below her own box.
 // ---------------------------------------------------------------------------
-const PAD = 110; // must match tauri.conf.json: 240 + 2*PAD by 256 + 2*PAD
+const PAD = 110; // must match tauri.conf.json: 240 + 2*PAD wide,
+// 256 + PAD + 254 high (620)
 if (win) {
   stage.style.left = `${PAD}px`;
   stage.style.top = `${PAD}px`;
@@ -390,14 +411,14 @@ function devCommand(cmd) {
       brainPaused = false;
       pet(window.innerWidth * (Math.random() < 0.5 ? 0.3 : 0.7));
       break;
-    case "fangs":
-      cat.setFangs(arg === "on");
-      break;
     case "energy":
       mood.energy = clamp01(Number(arg));
       break;
     case "affection":
       mood.affection = clamp01(Number(arg));
+      break;
+    case "fangs": // dev panel: force a phase now (it lasts as long as a normal one)
+      nextFangPhase(arg === "on");
       break;
     case "pause":
       brainPaused = !brainPaused;
@@ -422,7 +443,8 @@ function startStats() {
       sleeping,
       held,
       paused: brainPaused,
-      fangs: cat.fangs,
+      fangs: fangPhase.on,
+      fangsLeft: (fangPhase.until - Date.now()) / 1000,
       next: (Math.max(stateUntil, lockedUntil) - Date.now()) / 1000,
       energy: mood.energy,
       affection: mood.affection,

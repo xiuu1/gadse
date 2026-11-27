@@ -1,4 +1,4 @@
-# Gadse
+# gadse
 
 A small chunky desktop cat for Windows and macOS.
 
@@ -6,8 +6,8 @@ A small chunky desktop cat for Windows and macOS.
 - It blinks, wanders around and falls asleep when ignored.
 - **Right-click** the cat for settings:
   - **Always on top**: on = above all windows, off = stays on the desktop behind your windows
-  - **Start with computer**: autostart on login
-  - **Quit Gadse**
+  - **Start with computer**: autostart on login (on by default)
+  - **Quit gadse**
 - Lost the cat? Start the app again and it walks back to the bottom-right corner.
 
 ## Development (Windows)
@@ -39,6 +39,6 @@ via GitHub Actions (see the *Actions* tab → latest run → *Artifacts*).
 
 The app is not signed with an Apple Developer ID, so macOS blocks it the first time:
 
-1. Open the `.dmg` and drag **Gadse** into **Applications**.
-2. Open Gadse once. macOS will say it can't verify the developer → click **Done**.
+1. Open the `.dmg` and drag **gadse** into **Applications**.
+2. Open gadse once. macOS will say it can't verify the developer → click **Done**.
 3. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.

@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>Gadse – dev</title>
+    <title>gadse – dev</title>
     <style>
       :root { color-scheme: dark; --bg: #18171a; --panel: #222126; --line: #333139; --text: #e8e6e3; --dim: #8d8a93; --accent: #e9c46a; }
       * { box-sizing: border-box; }
@@ -32,6 +32,7 @@
       <div class="row"><span class="k">State</span><span class="v" id="s-statename">–</span></div>
       <div class="row"><span class="k">Status</span><span class="v" id="s-state">–</span></div>
       <div class="row"><span class="k">Next decision</span><span class="v" id="s-next">–</span></div>
+      <div class="row"><span class="k">Fangs</span><span class="v" id="s-fangs">–</span></div>
       <div class="row"><span class="k">Energy</span><span class="v" id="s-energy">–</span><div class="bar"><i id="b-energy"></i></div></div>
       <div class="row"><span class="k">Affection</span><span class="v" id="s-affection">–</span><div class="bar"><i id="b-affection"></i></div></div>
     </div>
@@ -80,7 +81,7 @@
     <h2>Live parameters</h2>
     <div class="box params" id="params"></div>
 
-    <div class="box" style="margin-top: 12px"><div class="btns"><button id="quit">Quit Gadse</button></div></div>
+    <div class="box" style="margin-top: 12px"><div class="btns"><button id="quit">Quit gadse</button></div></div>
 
     <script>
       const { emit, listen } = window.__TAURI__.event;
@@ -106,7 +107,6 @@
         if (cmd) send(cmd);
       });
       $("pause").onclick = () => send("pause");
-      $("look-fangs").onchange = (e) => send(`fangs:${e.target.checked ? "on" : "off"}`);
       $("quit").onclick = () => invoke("quit");
 
       // settings
@@ -117,6 +117,7 @@
       }
       $("set-top").onchange = (e) => invoke("set_setting", { key: "always_on_top", value: e.target.checked });
       $("set-autostart").onchange = (e) => invoke("set_setting", { key: "autostart", value: e.target.checked });
+      $("look-fangs").onchange = (e) => send(`fangs:${e.target.checked ? "on" : "off"}`);
       listen("settings-changed", loadSettings);
       loadSettings();
 
@@ -130,6 +131,7 @@
       }
 
       // live stats from the cat window
+      const fmtMin = (s) => (s = Math.max(0, s), s >= 3600 ? `${(s / 3600).toFixed(1)} h` : `${Math.ceil(s / 60)} min`);
       const fmt = (v) => (Math.abs(v) < 10 ? v.toFixed(2) : v.toFixed(0));
       listen("stats", ({ payload: s }) => {
         if (!statesBuilt && s.states) buildStates(s.states);
@@ -144,6 +146,7 @@
         }
         $("pause").classList.toggle("on", s.paused);
         $("look-fangs").checked = !!s.fangs;
+        $("s-fangs").textContent = `${s.fangs ? "on" : "off"} for ${fmtMin(s.fangsLeft)}`;
         document.querySelectorAll("[data-state]").forEach((b) => b.classList.toggle("on", b.dataset.state === s.state));
         $("params").innerHTML = Object.entries(s.params)
           .map(([k, v]) => `<div class="row"><span class="k">${k}</span><span class="v">${fmt(v)}</span></div>`)

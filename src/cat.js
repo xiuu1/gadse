@@ -202,7 +202,7 @@
 
   // ---------------------------------------------------------------------------
   // Fangs: two tiny white vampire fangs below the face, no mouth. Off by
-  // default, switched on from the dev panel (cat.setFangs).
+  // default; main.js switches them on now and then for a while (cat.setFangs).
   // ---------------------------------------------------------------------------
   function fangsPath(gap) {
     let d = "";
@@ -350,7 +350,7 @@
     let pose = STATES[stateName].pose;
     let shown = pose; // the rig currently drawn (the "from" rig during a transition)
     let trans = null; // pose transition { from, to, t0, dur }
-    let fangsOn = false, fangs = 0; // dev toggle, eased 0..1
+    let fangsOn = false, fangs = 0; // on/off, eased 0..1
     const frozen = {}; // design-sheet freeze frames, see freeze()
     const gooBlur = defs.querySelector(".goo-blur");
     const gooAlpha = defs.querySelector(".goo-alpha");

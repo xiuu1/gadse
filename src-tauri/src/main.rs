@@ -17,11 +17,13 @@ use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 struct Settings {
     /// true = cat floats above all windows, false = cat stays on the desktop (other windows cover it)
     always_on_top: bool,
+    /// autostart is on by default: it gets switched on once, on the first run
+    autostart_initialized: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { always_on_top: true }
+        Self { always_on_top: true, autostart_initialized: false }
     }
 }
 
@@ -113,13 +115,26 @@ fn set_autostart(app: &AppHandle, enabled: bool) {
     let _ = if enabled { autolaunch.enable() } else { autolaunch.disable() };
 }
 
+/// "Start with computer" defaults to on: switch it on once, on the first run.
+/// After that it's the user's choice (and the OS keeps the state). Debug builds
+/// skip this so `tauri dev` doesn't register the dev binary for autostart.
+fn init_autostart(app: &AppHandle) {
+    let mut settings = load_settings(app);
+    if settings.autostart_initialized || cfg!(debug_assertions) {
+        return;
+    }
+    set_autostart(app, true);
+    settings.autostart_initialized = true;
+    save_settings(app, &settings);
+}
+
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let settings = load_settings(app);
     let autostart_enabled = app.autolaunch().is_enabled().unwrap_or(false);
 
     let on_top = CheckMenuItem::with_id(app, "on_top", "Always on top", true, settings.always_on_top, None::<&str>)?;
     let autostart = CheckMenuItem::with_id(app, "autostart", "Start with computer", true, autostart_enabled, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit Gadse", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit gadse", true, None::<&str>)?;
 
     Menu::with_items(app, &[&on_top, &autostart, &PredefinedMenuItem::separator(app)?, &quit])
 }
@@ -202,6 +217,7 @@ fn main() {
 
             let handle = app.handle().clone();
             apply_layer(&handle, load_settings(&handle).always_on_top);
+            init_autostart(&handle);
 
             // Clicking the cat brings it to the front; in desktop mode, sink it back
             // under the other windows as soon as you click somewhere else.
@@ -218,7 +234,7 @@ fn main() {
 
             if dev_mode() {
                 tauri::WebviewWindowBuilder::new(app, "dev", tauri::WebviewUrl::App("dev.html".into()))
-                    .title("Gadse – dev")
+                    .title("gadse – dev")
                     .inner_size(330.0, 640.0)
                     .min_inner_size(280.0, 300.0)
                     .build()?;
@@ -226,5 +242,5 @@ fn main() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("error while running Gadse");
+        .expect("error while running gadse");
 }

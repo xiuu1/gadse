@@ -45,7 +45,7 @@ body {
 .cat .lid { fill: var(--ink); }
 .cat .line { fill: none; stroke: #e6e3dd; stroke-width: 5; stroke-linecap: round; }
 .cat .ticks path, .cat .spark path { fill: none; stroke: var(--chalk); stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
-/* optional vampire fangs (dev panel toggle) */
+/* optional vampire fangs (an occasional phase, see main.js) */
 .cat .fangs { fill: #fbf8f2; }
 
 
