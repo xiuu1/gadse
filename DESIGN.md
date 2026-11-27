@@ -7,7 +7,7 @@ A small, chunky **black cat** drawn as a soft silhouette.
 - **Body:** one fuzzy black shape (#141414) with no inner lines. The edge is slightly rough, like felt or fur.
 - **Sticker rim:** a thin cream outline (#fffaf2) around the whole cat. It keeps the cat readable on dark wallpapers and gives it a cozy sticker look.
 - **Face:** cream **ring eyes** carry nearly all the expression. There are two short cream whisker strokes on each side. There's no mouth. Optional tiny white vampire fangs can be switched on in the dev panel (idea stage).
-- **Accents:** small white hearts when petted, and soft blue "thinking" dots when dreamy. No blush, no brow marks.
+- **Accents:** small white hearts when petted, no outline, chalky like her face lines (the same line boil, each one a little lopsided); they pop in with a little overshoot, float up with a gentle sway and tilt, slow down, then shrink a little and fade, and soft blue "thinking" dots when dreamy. No blush, no brow marks.
 - **Motion:** slow and soft. She breathes all the time, and her tail sways gently. When she changes pose there's a little squash, never a hard cut.
 
 ### Eye vocabulary

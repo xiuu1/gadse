@@ -14,7 +14,7 @@
 //   cat.grab(clientX, clientY, target) before setHeld: where she's held
 //   cat.setHeld(bool), cat.setVelocity(vx, vy)   (px/s while held)
 //   cat.setFacing(dir), cat.setPace(pxPerSec)   (walking)
-//   cat.blink(), cat.twitchEar(), cat.bump(), cat.anchor(), cat.setFangs(bool)
+//   cat.blink(), cat.twitchEar(), cat.bump(), cat.heart(side), cat.setFangs(bool)
 (function () {
   const DEG = Math.PI / 180;
   let uid = 0;
@@ -450,6 +450,44 @@
     // scratch marks on the "glass": a mark grows behind a dragging paw, and
     // fades once the paw lifts off
     const marks = el("g", { class: "marks", transform: "translate(0 16)", filter: `url(#chalk${id})` }, svg);
+
+    // hearts when she's petted: small and white, chalky like her face lines
+    // (same line boil), each one a little lopsided. They pop in,
+    // float up with a gentle sway and fade out softly (animated in frame()).
+    const heartLayer = el("g", { class: "hearts", transform: "translate(0 16)", filter: `url(#chalk${id})` }, svg);
+    const hearts = [];
+    function heartPath() {
+      const j = () => rand(-0.7, 0.7);
+      return (
+        `M${f2(j() * 0.5)} ${f2(7 + j())} ` +
+        `C ${f2(-5 + j())} ${f2(3.5 + j())}, ${f2(-10 + j())} ${f2(0 + j())}, ${f2(-9.2 + j())} ${f2(-4.4 + j())} ` +
+        `C ${f2(-8.4 + j())} ${f2(-8.6 + j())}, ${f2(-3 + j())} ${f2(-9.4 + j())}, ${f2(j() * 0.5)} ${f2(-5 + j())} ` +
+        `C ${f2(3 + j())} ${f2(-9.6 + j())}, ${f2(8.8 + j())} ${f2(-8.6 + j())}, ${f2(9.4 + j())} ${f2(-4.2 + j())} ` +
+        `C ${f2(10 + j())} ${f2(0 + j())}, ${f2(5 + j())} ${f2(3.5 + j())}, ${f2(j() * 0.5)} ${f2(7 + j())} Z`
+      );
+    }
+    function updateHearts() {
+      for (let i = hearts.length - 1; i >= 0; i--) {
+        const h = hearts[i];
+        const age = t - h.t0;
+        if (age < 0) { h.el.style.opacity = "0"; continue; }
+        const p = age / h.life;
+        if (p >= 1) { h.el.remove(); hearts.splice(i, 1); continue; }
+        // pop in with a little overshoot, then settle
+        const q = Math.min(1, age / 0.32);
+        const pop = 1 + 2.2 * (q - 1) ** 3 + 1.2 * (q - 1) ** 2;
+        // shrink a little and fade at the end
+        const out = smooth(0.62, 1, p);
+        const scale = h.size * pop * (1 - 0.25 * out);
+        // float up, slowing down; sway and tilt gently
+        const rise = 1 - (1 - p) ** 2.2;
+        const x = h.x + h.drift * rise + 3.2 * Math.sin(age * 3.4 + h.phase) * smooth(0, 0.3, p);
+        const y = h.y - 42 * rise;
+        const rot = h.rot + 10 * Math.sin(age * 2.6 + h.phase);
+        h.el.setAttribute("transform", `translate(${f2(x)} ${f2(y)}) rotate(${f2(rot)}) scale(${scale.toFixed(3)})`);
+        h.el.style.opacity = (smooth(0, 0.08, p) * (1 - out)).toFixed(3);
+      }
+    }
     function startMark(x, y) {
       while (marks.childElementCount > 5) marks.firstChild.remove();
       const g = el("g", { class: "mark" }, marks);
@@ -622,6 +660,7 @@
         R.face.style.opacity = tp ? (1 - smooth(0.04, 0.35, tp.g)).toFixed(3) : "";
         if (visible) apply(R, name, blink, ts || { sx: 1, sy: 1 });
       }
+      updateHearts();
       requestAnimationFrame(frame);
     }
 
@@ -990,6 +1029,17 @@
       blink() { blinkT = 0; },
       twitchEar() { earTwitch = 1; },
       bump(amount = 1) { sp.squash.v -= 1.6 * amount; },
+      // a heart floats up from her (side: -1 left / 1 right, leans that way)
+      heart(side = 0, delay = 0) {
+        const P = POSES[pose];
+        const el_ = el("path", { class: "heart", d: heartPath() }, heartLayer);
+        el_.style.opacity = "0";
+        hearts.push({
+          el: el_, t0: t + delay, life: rand(1.6, 2),
+          x: P.hearts[0] + side * 10 + rand(-22, 22), y: P.hearts[1] + rand(2, 14),
+          drift: side * rand(4, 10) + rand(-5, 5), rot: rand(-14, 14), phase: rand(0, 6.28), size: rand(0.7, 0.85),
+        });
+      },
       anchor() {
         const P = POSES[pose];
         return { x: P.hearts[0], y: P.hearts[1] + 16 };

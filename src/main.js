@@ -5,7 +5,6 @@ const TAURI = window.__TAURI__;
 const win = TAURI ? TAURI.window.getCurrentWindow() : null;
 
 const stage = document.getElementById("stage");
-const fx = document.getElementById("fx");
 const cat = GadseRig.create(stage);
 const svg = cat.el;
 
@@ -239,20 +238,6 @@ function wakeUp(startled) {
 // ---------------------------------------------------------------------------
 // Petting
 // ---------------------------------------------------------------------------
-function spawnHeart() {
-  const a = cat.anchor();
-  const k = stage.clientWidth / 240; // viewBox → CSS px (the window itself is padded)
-  const h = document.createElement("div");
-  h.className = "heart";
-  h.innerHTML = `<svg viewBox="0 0 20 18"><path d="M10 16 C 3 11, 0 7, 2.5 3.5 C 5 0.5, 8.5 1.5, 10 4.5 C 11.5 1.5, 15 0.5, 17.5 3.5 C 20 7, 17 11, 10 16 Z"/></svg>`;
-  h.style.left = `${(a.x + rand(-30, 22)) * k}px`;
-  h.style.top = `${(a.y + rand(-4, 14)) * k}px`;
-  h.style.animationDelay = `${rand(0, 0.3)}s`;
-  h.style.setProperty("--rot", `${rand(-20, 20)}deg`);
-  fx.appendChild(h);
-  setTimeout(() => h.remove(), 2300);
-}
-
 function pet(clientX) {
   stopWalk();
   mood.affection = clamp01(mood.affection + 0.12);
@@ -264,7 +249,7 @@ function pet(clientX) {
   lockedUntil = Date.now() + 1900;
   cat.bump(0.6);
   const n = Math.random() < 0.5 ? 1 : 2;
-  for (let i = 0; i < n; i++) spawnHeart();
+  for (let i = 0; i < n; i++) cat.heart(side, i * rand(0.15, 0.3));
 }
 
 // ---------------------------------------------------------------------------

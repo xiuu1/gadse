@@ -60,15 +60,5 @@ body {
 .cat .fangs { fill: #fbf8f2; }
 
 
-/* hearts */
-#fx { position: absolute; inset: 0; pointer-events: none; overflow: visible; z-index: 2; }
-/* white hearts; the faint shadow keeps them readable on light wallpapers */
-.heart { position: absolute; width: 16px; height: 14px; animation: floatup 1.7s ease-out forwards; filter: drop-shadow(0 0 1.2px rgba(0, 0, 0, 0.35)); }
-.heart svg { width: 100%; height: 100%; overflow: visible; }
-.heart path { fill: #fbf8f2; }
-
-@keyframes floatup {
-  0% { opacity: 0; transform: translateY(0) scale(0.5); }
-  20% { opacity: 1; transform: translateY(-6px) scale(1.1); }
-  100% { opacity: 0; transform: translateY(-54px) scale(0.9) rotate(var(--rot, 0deg)); }
-}
+/* hearts when petted: small, white, chalky like her face lines */
+.cat .heart { fill: #f3f0ea; }
