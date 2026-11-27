@@ -235,6 +235,13 @@ function fallAsleep() {
   }, 2500);
 }
 
+// while she sleeps, now and then a few dreamy bubbles drift up from her
+function dreamTick() {
+  if (sleeping && !held && Math.random() < 0.6) cat.dream(1 + Math.floor(Math.random() * 3));
+  setTimeout(dreamTick, rand(6000, 14000));
+}
+setTimeout(dreamTick, 4000);
+
 function wakeUp(startled) {
   sleeping = false;
   wakeGraceUntil = Date.now() + 90_000;

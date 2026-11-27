@@ -14,7 +14,7 @@
 //   cat.grab(clientX, clientY, target) before setHeld: where she's held
 //   cat.setHeld(bool), cat.setVelocity(vx, vy)   (px/s while held)
 //   cat.setFacing(dir), cat.setPace(pxPerSec)   (walking)
-//   cat.blink(), cat.twitchEar(), cat.bump(), cat.heart(side), cat.setFangs(bool)
+//   cat.blink(), cat.twitchEar(), cat.bump(), cat.heart(side), cat.dream(n), cat.setFangs(bool)
 (function () {
   const DEG = Math.PI / 180;
   let uid = 0;
@@ -160,6 +160,9 @@
         flat: { base: [66, 210], angle: 181, curl: 0, curl2: 0, width: 21, tip: 11 },
       },
       hearts: [180, 150],
+      // where dream bubbles may rise from while she sleeps: anywhere over her
+      // back and head (x range, y range); they're drawn on top of her
+      dream: [[40, 205], [140, 190]],
       tiltScale: 0.25, depth: 0.35,
       shadow: [120, 100],
     },
@@ -496,6 +499,29 @@
         h.el.style.opacity = (smooth(0, 0.08, p) * (1 - out)).toFixed(3);
       }
     }
+    // dream bubbles while she sleeps: thin chalky rings with a little shine,
+    // drifting up slowly and lazily, swelling a touch, then fading away
+    const bubbleLayer = el("g", { class: "bubbles", transform: "translate(0 16)", filter: `url(#chalk${id})` }, svg);
+    const bubbles = [];
+    function updateBubbles() {
+      for (let i = bubbles.length - 1; i >= 0; i--) {
+        const b = bubbles[i];
+        const age = t - b.t0;
+        if (age < 0) { b.el.style.opacity = "0"; continue; }
+        const p = age / b.life;
+        if (p >= 1) { b.el.remove(); bubbles.splice(i, 1); continue; }
+        // swell in softly, keep growing a little as it rises
+        const grow = smooth(0, 0.18, p);
+        const scale = b.size * (0.35 + 0.65 * grow) * (1 + 0.3 * p);
+        const rise = 1 - (1 - p) ** 1.6;
+        const x = b.x + b.drift * rise + 4 * Math.sin(age * 1.3 + b.phase) * smooth(0, 0.25, p);
+        const y = b.y - 62 * rise;
+        // a slow wobble, as if it's soft
+        const wob = 0.05 * Math.sin(age * 2.2 + b.phase);
+        b.el.setAttribute("transform", `translate(${f2(x)} ${f2(y)}) scale(${(scale * (1 + wob)).toFixed(3)} ${(scale * (1 - wob)).toFixed(3)})`);
+        b.el.style.opacity = (0.85 * smooth(0, 0.12, p) * (1 - smooth(0.6, 1, p))).toFixed(3);
+      }
+    }
     function startMark(x, y) {
       while (marks.childElementCount > 5) marks.firstChild.remove();
       const g = el("g", { class: "mark" }, marks);
@@ -669,6 +695,7 @@
         if (visible) apply(R, name, blink, ts || { sx: 1, sy: 1 });
       }
       updateHearts();
+      updateBubbles();
       requestAnimationFrame(frame);
     }
 
@@ -1057,6 +1084,26 @@
           x: P.hearts[0] + side * 10 + rand(-22, 22), y: P.hearts[1] + rand(2, 14),
           drift: side * rand(4, 10) + rand(-5, 5), rot: rand(-14, 14), phase: rand(0, 6.28), size: rand(0.7, 0.85),
         });
+      },
+      // a little puff of dreamy bubbles drifts up from somewhere over her
+      // sleeping body: n bubbles, one after another, from about the same spot
+      dream(n = 1) {
+        const P = POSES[pose];
+        const [[x0, x1], [y0, y1]] = P.dream || [[P.hearts[0], P.hearts[0]], [P.hearts[1], P.hearts[1]]];
+        const sx = rand(x0, x1), sy = rand(y0, y1);
+        let delay = 0;
+        for (let i = 0; i < n; i++) {
+          const g = el("g", { class: "bubble" }, bubbleLayer);
+          el("circle", { class: "bubble-ring", r: 7.5 }, g);
+          el("path", { class: "bubble-shine", d: "M-4.6 -1.6 C -4.3 -3.4, -3 -4.5, -1.4 -4.8" }, g);
+          g.style.opacity = "0";
+          bubbles.push({
+            el: g, t0: t + delay, life: rand(4.2, 5.6),
+            x: sx + rand(-6, 6), y: sy + rand(-3, 3),
+            drift: rand(-10, 10), phase: rand(0, 6.28), size: rand(0.65, 1.1),
+          });
+          delay += rand(0.7, 1.3);
+        }
       },
       anchor() {
         const P = POSES[pose];
