@@ -120,9 +120,9 @@
       ],
       earRange: [-36, 14],
       // flattened cat, so the eyes sit wide apart; slightly tall ovals, thinner rings
-      // thin, slightly tall ovals sitting low on the face, wide apart
-      eyes: [{ x: -20, y: 2, r: 10.5 }, { x: 30, y: 1, r: 11 }],
-      eyeAspect: 1.15,
+      // same round rings as when sitting (the head is drawn 1.4x, so this is
+      // about the sitting size on screen), low on the face, wide apart
+      eyes: [{ x: -21, y: 1, r: 13 }, { x: 31, y: 0, r: 13.5 }],
       ticks: [[-46, 9], [59, 4]],
       fangs: [5, 15.5, 0.95, 9.5], // x, y, scale, half the gap between the fangs
       // round dome, its underside bulging down too

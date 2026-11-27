@@ -36,8 +36,9 @@ body {
 
 /* face: chalky two-tone rings, black inside (they poke out of the head) */
 .cat .ring-outer { fill: var(--ink); stroke: #ebe8e2; stroke-width: 5.6; }
-/* the lying head is drawn 1.4x larger, so its lines are thinner to match */
-.cat .rig-loaf .ring-outer { stroke-width: 2; }
+/* the lying head is drawn 1.4x larger, so its lines are thinner by the same
+   factor: on screen the eyes look exactly like the sitting ones */
+.cat .rig-loaf .ring-outer { stroke-width: 4; }
 .cat .rig-loaf .line { stroke-width: 3.6; }
 .cat .rig-loaf .ticks path, .cat .rig-loaf .spark path { stroke-width: 2; }
 .cat .ring-inner { display: none; }
