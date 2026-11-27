@@ -25,6 +25,25 @@
         "alwaysOnTop": true,
         "visible": false,
         "focus": false
+      },
+      {
+        "label": "marks",
+        "url": "marks.html",
+        "title": "gadse marks",
+        "width": 460,
+        "height": 620,
+        "x": -20000,
+        "y": -20000,
+        "transparent": true,
+        "decorations": false,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "skipTaskbar": true,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "visible": true,
+        "focus": false
       }
     ],
     "security": {

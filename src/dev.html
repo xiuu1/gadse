@@ -96,7 +96,7 @@
       function buildStates(names) {
         for (const n of names) {
           const b = document.createElement("button");
-          b.textContent = n;
+          b.textContent = n.replace(/^(sit|lie)-/, ""); // the section already says sitting / lying
           b.dataset.cmd = `state:${n}`;
           b.dataset.state = n;
           const lyingState = n.startsWith("lie") || n === "sleep";

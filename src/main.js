@@ -49,6 +49,8 @@ function chooseState() {
         "sit-playful": energy > 0.55 ? 1 + affection * 2 : 0,
         "sit-tired": energy < 0.5 ? 3 : 0.2,
         "sit-sad": affection < 0.3 ? 3 : 0,
+        // wants attention: scratches at the inside of the screen
+        "sit-scratch": energy > 0.4 ? (affection < 0.4 ? 1.6 : 0.25) : 0,
       };
   if (lastState !== "sit" && lastState !== "lie") w[lastState] = 0; // no repeats (except calm)
   const total = Object.values(w).reduce((a, b) => a + b, 0);
@@ -82,6 +84,7 @@ function brainTick() {
 
   const next = chooseState();
   const calm = next === "sit" || next === "lie";
+  if (next === "sit-scratch") return feel(next, rand(6000, 11000)); // a few slow strokes
   feel(next, calm ? rand(4000, 9000) : rand(6000, 14000));
 }
 
@@ -108,6 +111,7 @@ function fangTick() {
 // on her screen. Anything you do to her (click, drag, menu) stops her.
 // ---------------------------------------------------------------------------
 let roamAllowed = !TAURI; // the browser preview always roams; the app asks the settings
+let onTop = true;
 let walk = null; // { dir, x, y, toX, speed, t0, last }
 let walkStarting = false;
 
@@ -115,6 +119,7 @@ async function loadSettings() {
   if (!TAURI) return;
   const s = await TAURI.core.invoke("get_settings");
   roamAllowed = !!s.roam;
+  onTop = !!s.always_on_top;
   if (!roamAllowed) stopWalk();
 }
 
@@ -142,6 +147,7 @@ async function startWalk() {
     const dir = Math.random() * (roomL + roomR) < roomR ? 1 : -1; // more room, more likely
     const dist = Math.min(dir > 0 ? roomR : roomL, rand(110, 420));
     if (dist < 30) return;
+    leaveMarks();
     const now = performance.now();
     walk = { dir, x, y: mover.y, toX: x + dir * dist, speed: 28 + 18 * mood.energy, t0: now, last: now };
     cat.setPace(0);
@@ -185,6 +191,25 @@ function stopWalk() {
   cat.setPace(0);
   feel("sit", rand(3000, 6000));
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// Scratch marks are on the screen, not on the cat: when she's about to move
+// away (picked up, walking off, called home) her marks are handed to the
+// marks window, which stays where they were drawn while they fade. In the
+// browser preview they're pinned to the page instead.
+// ---------------------------------------------------------------------------
+function leaveMarks() {
+  const snap = cat.takeMarks();
+  if (!snap) return;
+  if (win) {
+    TAURI.event.emitTo("marks", "marks", { svg: snap.outerHTML, x: winInfo.x, y: winInfo.y, onTop });
+    return;
+  }
+  const r = stage.getBoundingClientRect();
+  snap.style.cssText = `position:absolute;left:${r.left + scrollX}px;top:${r.top + scrollY}px;width:${r.width}px;height:${r.height}px;pointer-events:none`;
+  document.body.appendChild(snap);
+  setTimeout(() => snap.remove(), 2800);
 }
 
 function fallAsleep() {
@@ -257,6 +282,7 @@ const HELD_FACE = {
 
 function startHeld() {
   stopWalk();
+  leaveMarks();
   held = true;
   wasSleeping = sleeping;
   sleeping = false;
@@ -572,6 +598,7 @@ async function screenArea() {
 async function goHome() {
   if (!win) return;
   stopWalk();
+  leaveMarks();
   await mover.idle();
   const a = await screenArea();
   if (!a) return;

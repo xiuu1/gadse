@@ -31,7 +31,7 @@ body {
 
 /* silhouette */
 .cat .sil { fill: var(--ink); }
-.cat .tail, .cat .leg { fill: none; stroke: var(--ink); stroke-linecap: round; stroke-linejoin: round; }
+.cat .tail { fill: none; stroke: var(--ink); stroke-linecap: round; stroke-linejoin: round; }
 .cat .shadow { fill: rgba(0, 0, 0, 0.2); pointer-events: none; }
 
 /* face: chalky two-tone rings, black inside (they poke out of the head) */
@@ -45,6 +45,17 @@ body {
 .cat .lid { fill: var(--ink); }
 .cat .line { fill: none; stroke: #e6e3dd; stroke-width: 5; stroke-linecap: round; }
 .cat .ticks path, .cat .spark path { fill: none; stroke: var(--chalk); stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+/* scratching: the front legs are in front of her face. They start in her own
+   ink at the chest and turn a touch lighter toward the paws (closer to the
+   light), so they read on her black head (see armtone in cat.js) */
+.cat .arm-dark { stop-color: var(--ink); }
+.cat .arm-light { stop-color: #2e2a28; }
+/* scratching: marks on the glass grow behind a dragging paw, then fade */
+.cat .marks { pointer-events: none; }
+.cat .mark path { fill: none; stroke: #f3f0ea; stroke-width: 1.5; stroke-linecap: round; opacity: 0.5; }
+.cat .mark.fading path { animation: scratchfade 2.4s ease-in forwards; }
+@keyframes scratchfade { 0% { opacity: 0.5; } 100% { opacity: 0; } }
+
 /* optional vampire fangs (an occasional phase, see main.js) */
 .cat .fangs { fill: #fbf8f2; }
 

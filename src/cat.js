@@ -44,6 +44,7 @@
     drift: 1, // idle head drift
     blinkEvery: 4.5, // average seconds between blinks
     saccade: 1, // how much the eyes wander on their own
+    scratch: 0, // sitting: 1 = front legs up against the screen, scratching
   };
 
   const STATES = {
@@ -54,6 +55,9 @@
     "sit-tired": { pose: "sit", lid: 0.52, eyeY: 2, hy: 5, tilt: 4, earL: 18, earR: 13, tailAmp: 1.5, tailSpeed: 0.45, tailCurl: -4, breathe: 1.5, breatheSpeed: 0.6, drift: 0.5, blinkEvery: 2.6, saccade: 0.4 },
     "sit-sad": { pose: "sit", eye: 0.86, eyeY: 3, lid: 0.34, slant: 24, hy: 7, tilt: -6, turn: 0.15, lookY: 4, earL: 40, earR: 34, tailAmp: 1, tailSpeed: 0.35, tailCurl: -8, breatheSpeed: 0.7, drift: 0.35, blinkEvery: 5, saccade: 0.3 },
     "sit-petted": { pose: "sit", happy: 1, earL: 9, earR: 9, purr: 1, tailAmp: 7, tailSpeed: 2, tailCurl: 2, drift: 0.4, saccade: 0 },
+    // scratching at the inside of the screen, like a cat at a window: her
+    // front legs reach up past her head and drag slowly down the glass in turns
+    "sit-scratch": { pose: "sit", scratch: 1, eye: 1.03, rough: 0.85, lookY: -1, hy: -1, earL: -6, earR: -6, tailAmp: 4, tailSpeed: 0.9, tailCurl: 1, drift: 0.15, blinkEvery: 5, saccade: 0.3 },
     "sit-startled": { pose: "sit", eye: 1.2, rough: 0.6, spark: 1, earL: -10, earR: -10, tailAmp: 0, drift: 0, blinkEvery: 30, saccade: 0 },
 
     // --- walking: side view on four legs, head turned toward us (the rig faces
@@ -75,7 +79,7 @@
 
 
   // parameters that should change quickly (rate per second; default 3.2)
-  const FAST = { happy: 16, closed: 9, spark: 14, eye: 7, lid: 6, purr: 10 };
+  const FAST = { happy: 16, closed: 9, spark: 14, eye: 7, lid: 6, purr: 10, scratch: 6 };
 
   // ---------------------------------------------------------------------------
   // Pose geometry
@@ -101,6 +105,12 @@
       fangs: [1, 27, 1, 11], // x, y, scale, half the gap between the fangs
       body: "M-21 124 C -23 160, -30 196, -30 216 C -30 230, -16 231, 1 231 C 17 231, 30 229, 29 214 C 28 194, 22 160, 20 124 Z",
       bodyTop: 124,
+      // front legs for scratching: chunky, they grow out of the top of the
+      // chest right under the head and reach up in front of it (they're closer
+      // to the screen). A stroke starts above the head between the ears and
+      // drags down over the face; x is the paw's distance from the middle at
+      // the top and at the bottom of a stroke.
+      arms: { shoulder: [10, 158], top: 42, bottom: 124, x: [13, 19], width: [24, 17], paw: 10.5 },
       tail: { base: [-20, 222], angle: 182, curl: 11, n: 10, len: 9.5, width: 23, tip: 12.5 },
       hearts: [120, 26],
       tiltScale: 1, depth: 1,
@@ -153,10 +163,10 @@
     walk: {
       origin: [0, 0],
       pivotX: 120,
-      neck: [168, 122],
+      neck: [168, 129],
       headScale: 0.9,
       headCenter: [0, 0],
-      scruff: [150, 92],
+      scruff: [150, 99],
       skull: "M-60 6 C -62 -24, -38 -42, -2 -42 C 34 -43, 60 -24, 58 4 C 57 30, 34 42, 0 42 C -34 42, -58 32, -60 6 Z",
       ears: [
         { d: "M-55 -16 C -55 -40, -52 -58, -44 -77 C -35 -63, -27 -50, -19 -38 L -24 -8 L -50 -2 Z", pivot: [-40, -28] },
@@ -166,8 +176,8 @@
       eyes: [{ x: -36, y: 4, r: 19.5 }, { x: 38, y: 2, r: 21 }],
       ticks: [null, [68, 17]],
       fangs: [1, 27, 1, 11],
-      body: "M44 146 C 44 125, 68 116, 86 123 C 102 129, 124 134, 146 132 C 170 129, 189 145, 187 167 C 186 184, 174 193, 160 194 C 144 195, 132 203, 112 203 C 94 203, 86 197, 72 197 C 54 197, 40 184, 40 166 C 40 158, 42 152, 44 146 Z",
-      bodyTop: 120,
+      body: "M44 153 C 44 132, 68 123, 86 130 C 102 136, 124 141, 146 139 C 170 136, 189 152, 187 174 C 186 191, 174 200, 160 201 C 144 202, 132 210, 112 210 C 94 210, 86 204, 72 204 C 54 204, 40 191, 40 173 C 40 165, 42 159, 44 153 Z",
+      bodyTop: 127,
       // legs: hip x, near or far side (far legs sit a touch higher), and where
       // in the stride they are. A lateral walk like a real cat: back left,
       // front left, back right, front right, each a quarter cycle apart.
@@ -177,12 +187,14 @@
         { x: 70, far: false, phase: 0, hind: true },
         { x: 156, far: false, phase: 0.25 },
       ],
-      hip: 186, // hip/shoulder height (well inside the body, so they grow out of it)
+      // leg width at the body and at the foot (near legs, far legs)
+      legWidth: { near: [30, 16], far: [24, 13] },
+      hip: 193, // hip/shoulder height (well inside the body, so they grow out of it)
       stride: 10, // how far a foot swings forward/back
       step: 6, // how high a foot lifts
       // rises out of the rump, then hooks forward at the tip
-      tail: { base: [54, 134], angle: 236, curl: 8, curl2: 19, n: 10, len: 8.4, width: 16, tip: 9 },
-      hearts: [150, 80],
+      tail: { base: [54, 141], angle: 236, curl: 8, curl2: 19, n: 10, len: 8.4, width: 16, tip: 9 },
+      hearts: [150, 87],
       tiltScale: 0.6, depth: 1,
       shadow: [120, 80],
     },
@@ -261,6 +273,24 @@
   }
 
   const lerp = (a, b, k) => a + (b - a) * k;
+
+  // a filled limb along a quadratic curve from (x0,y0) via (cx,cy) to (x1,y1),
+  // w0 wide at the start and w1 at the end, with a round end
+  function taper(x0, y0, cx, cy, x1, y1, w0, w1) {
+    const norm = (dx, dy) => {
+      const l = Math.hypot(dx, dy) || 1;
+      return [-dy / l, dx / l];
+    };
+    const n0 = norm(cx - x0, cy - y0), n1 = norm(x1 - cx, y1 - cy);
+    const nc = norm(x1 - x0, y1 - y0);
+    const wm = (w0 + w1) / 2, r = w1 / 2;
+    const P = (x, y, n, w, s) => `${f2(x + n[0] * (w / 2) * s)} ${f2(y + n[1] * (w / 2) * s)}`;
+    return (
+      `M${P(x0, y0, n0, w0, 1)} Q${P(cx, cy, nc, wm, 1)} ${P(x1, y1, n1, w1, 1)} ` +
+      `A${f2(r)} ${f2(r)} 0 0 0 ${P(x1, y1, n1, w1, -1)} ` +
+      `Q${P(cx, cy, nc, wm, -1)} ${P(x0, y0, n0, w0, -1)} Z`
+    );
+  }
 
   // ---------------------------------------------------------------------------
   // Pose transitions. Lying down: she sinks into herself and pours out into the
@@ -364,7 +394,7 @@
     const tail = el("path", { class: "tail" }, bodySil);
     const tailTip = el("circle", { class: "tail-tip", r: P.tail.tip }, bodySil);
     const body = el("path", { class: "body", d: P.body }, bodySil);
-    const legs = (P.legs || []).map((L) => el("path", { class: "leg", "stroke-width": L.far ? 14 : 17 }, bodySil));
+    const legs = (P.legs || []).map(() => el("path", { class: "leg" }, bodySil));
 
     const head = el("g", { class: "head" }, dangle);
     const headSil = el("g", { class: "sil", filter: `url(#fur${id})` }, head);
@@ -387,7 +417,22 @@
       `<path d="M${tr[0]} ${tr[1]} l9 -2" /><path d="M${tr[0] - 1} ${tr[1] + 6} l9 1" />`;
     const fangs = el("path", { class: "fangs", d: fangsPath(P.fangs[3]) }, face);
 
-    return { P, root, dangle, tail, tailTip, body, legs, head, earGroup, ears, face, eyes, ticks, fangs };
+    // front legs for scratching, drawn in front of the head. Their own
+    // silhouette is merged (furgoo) so leg and paw are one soft shape, and the
+    // wide top melts into the chest (same ink).
+    let arms = null;
+    if (P.arms) {
+      // lighter toward the paws, the same ink as her chest where they start,
+      // so the legs grow out of her body without a seam
+      const grad = el("linearGradient", { id: `armtone${id}`, gradientUnits: "userSpaceOnUse", x1: 0, y1: 160, x2: 0, y2: 118 }, defs);
+      el("stop", { offset: 0, class: "arm-dark" }, grad);
+      el("stop", { offset: 1, class: "arm-light" }, grad);
+      const armSil = el("g", { class: "arms", filter: `url(#furgoo${id})`, fill: `url(#armtone${id})` }, dangle);
+      arms = [-1, 1].map((side) => ({ side, leg: el("path", { class: "arm" }, armSil), paw: el("circle", { class: "arm" }, armSil), mark: null, wasDragging: false, cycle: null, cur: null, next: null }));
+      arms.sil = armSil;
+    }
+
+    return { P, root, dangle, tail, tailTip, body, legs, arms, head, earGroup, ears, face, eyes, ticks, fangs };
   }
 
 
@@ -402,6 +447,33 @@
     const scene = el("g", { transform: "translate(0 16)" }, svg);
     const rigs = {};
     for (const name in POSES) rigs[name] = buildRig(scene, defs, name, id);
+    // scratch marks on the "glass": a mark grows behind a dragging paw, and
+    // fades once the paw lifts off
+    const marks = el("g", { class: "marks", transform: "translate(0 16)", filter: `url(#chalk${id})` }, svg);
+    function startMark(x, y) {
+      while (marks.childElementCount > 5) marks.firstChild.remove();
+      const g = el("g", { class: "mark" }, marks);
+      const lines = [-1, 0, 1].map(() => el("path", {}, g));
+      const m = { g, lines, pts: [[x, y]], spread: rand(3.2, 4.2) };
+      return m;
+    }
+    // adds the paw's new position to the mark (absolute coordinates: once
+    // drawn, a mark never moves with the paw again)
+    function updateMark(m, x, y) {
+      const l = m.pts[m.pts.length - 1];
+      if (Math.hypot(x - l[0], y - l[1]) < 1.5) return;
+      m.pts.push([x, y]);
+      m.lines.forEach((ln, j) => {
+        const o = (j - 1) * m.spread; // three claws side by side
+        const skip = j === 1 ? 0 : 2; // the outer claws touch down a moment later
+        const pts = m.pts.slice(Math.min(skip, m.pts.length - 2)).map(([px, py]) => [px + o, py]);
+        if (pts.length >= 2) ln.setAttribute("d", smoothPath(pts));
+      });
+    }
+    function endMark(m) {
+      m.g.classList.add("fading");
+      setTimeout(() => m.g.remove(), 2600);
+    }
 
     // ---- state ----
     let stateName = STATES[opts.state] ? opts.state : "sit";
@@ -415,7 +487,7 @@
     const target = { ...BASE };
     const cur = { ...BASE };
     let t = 0, last = performance.now();
-    let tailPhase = 0, breathPhase = 0, purrPhase = 0, walkPhase = 0;
+    let tailPhase = 0, breathPhase = 0, purrPhase = 0, walkPhase = 0, scratchPhase = 0;
     let blinkT = -1, nextBlink = rand(2, 5);
     const glance = { x: 0, y: 0, tx: 0, ty: 0 };
     let nextGlance = rand(1, 3);
@@ -463,6 +535,7 @@
       // legs: a foot on the ground slides back on average stride*4/π per cycle,
       // so this rate keeps the feet from skating over the ground
       walkPhase += (dt * pace * Math.PI) / (2 * POSES.walk.stride);
+      scratchPhase += (dt * 2 * Math.PI) / 2.8; // one stroke per paw every 2.8 s
       spring(sp.face, facing, 120, 16, dt); // turning around: a quick flip
 
       // blinking
@@ -630,11 +703,19 @@
           const up = P.step * lift * lift * (3 - 2 * lift) * G.m;
           // the hip/shoulder rides with the body and rolls up with its leg
           const hipY = P.hip - (L.far ? 4 : 0) + bob + G.dy(L.x) - up * 0.15;
-          const footY = ground - 7 - (L.far ? 3 : 0) - up;
+          const footY = ground - 8 - (L.far ? 3 : 0) - up;
           // soft knees: hind legs bend back, front legs forward, more when lifted
           const kx = (L.x + fx) / 2 + (L.hind ? -1 : 1) * (2 + 3.5 * lift * G.m);
           const ky = (hipY + footY) / 2;
-          R.legs[i].setAttribute("d", `M${f2(L.x)} ${f2(hipY)} Q${f2(kx)} ${f2(ky)} ${f2(fx)} ${f2(footY)}`);
+          // a stubby drumstick: wide where it meets the body, a round foot
+          const [wt, wb] = P.legWidth[L.far ? "far" : "near"];
+          const wm = (wt + wb) / 2, r = wb / 2;
+          R.legs[i].setAttribute(
+            "d",
+            `M${f2(L.x - wt / 2)} ${f2(hipY)} Q${f2(kx - wm / 2)} ${f2(ky)} ${f2(fx - r)} ${f2(footY)} ` +
+              `A${f2(r)} ${f2(r)} 0 0 0 ${f2(fx + r)} ${f2(footY)} ` +
+              `Q${f2(kx + wm / 2)} ${f2(ky)} ${f2(L.x + wt / 2)} ${f2(hipY)} Z`,
+          );
         });
       }
 
@@ -684,7 +765,9 @@
       const lookX = cur.lookX + glance.x;
       const lookY = cur.lookY + glance.y + 3 * sag;
       const counter = sit ? -sp.swing.x * (0.6 - 0.8 * sag) : 0;
-      const tilt = (cur.tilt + idleTilt + wiggleTilt + lookX * 0.5) * P.tiltScale + counter + (G ? G.roll + G.pitch * 0.5 : 0);
+      const sk = R.arms ? clamp(cur.scratch, 0, 1) : 0;
+      // her head leans a little toward the paw that's pulling
+      const tilt = (cur.tilt + idleTilt + wiggleTilt + lookX * 0.5) * P.tiltScale + counter + (G ? G.roll + G.pitch * 0.5 : 0) + sk * 2.5 * Math.sin(scratchPhase);
       const hx = (G ? G.sway : 0) + (cur.hx + lookX * 0.4 + drift * 0.8 * Math.sin(t * 0.29)) * (sit ? 1 : 0.4);
       const nod = G ? G.nod + G.dy(P.neck[0]) * 0.8 : 0;
       const hy = nod + (cur.hy + drift * 0.7 * Math.sin(t * 0.5) - breath * 1.1 * cur.breathe - Math.abs(wiggleTilt) * 0.25 + 9 * sag) * (sit ? 1 : 0.4);
@@ -692,6 +775,65 @@
         "transform",
         `translate(${f2(ox + P.neck[0] + hx)} ${f2(oy + P.neck[1] + hy)}) rotate(${f2(tilt)}) scale(${P.headScale || 1}) translate(${P.headCenter[0]} ${P.headCenter[1]})`,
       );
+
+      // scratching: each paw presses on the glass high up, drags slowly down
+      // (easing in and out, a little arc), then lifts off and goes back up
+      // while the other one is halfway down. A mark grows behind the drag.
+      if (R.arms) {
+        const on = sk > 0.02;
+        const A = P.arms;
+        const ease = (v) => v * v * (3 - 2 * v);
+        R.arms.forEach((arm, i) => {
+          arm.leg.style.display = arm.paw.style.display = on ? "" : "none";
+          const side = arm.side;
+          const cyc = scratchPhase / (2 * Math.PI) + i * 0.5;
+          const u = cyc % 1;
+          // every stroke is a bit different: where it starts, how long it is,
+          // its slant and bend. A new one is picked as each stroke begins; the
+          // paw travels back up to wherever the next one starts.
+          const pick = () => {
+            const top = A.top + rand(-4, 16);
+            const bottom = Math.max(top + 45, A.bottom + rand(-22, 6));
+            const x0 = A.x[0] + rand(-6, 8);
+            return { top, bottom, x0, x1: x0 + (A.x[1] - A.x[0]) + rand(-5, 7), bow: rand(-4, 4) };
+          };
+          if (!arm.next) { arm.cur = pick(); arm.next = pick(); arm.cycle = Math.floor(cyc); }
+          if (Math.floor(cyc) !== arm.cycle) { arm.cycle = Math.floor(cyc); arm.cur = arm.next; arm.next = pick(); }
+          const S = arm.cur, N = arm.next;
+          const DRAG = 0.7; // share of the cycle spent dragging
+          const dragging = u < DRAG;
+          const d = dragging ? ease(u / DRAG) : 1 - ease((u - DRAG) / (1 - DRAG)); // 0 top … 1 bottom
+          const lift = dragging ? 0 : Math.sin((Math.PI * (u - DRAG)) / (1 - DRAG)); // off the glass
+          const sx = ox + side * A.shoulder[0], sy = A.shoulder[1];
+          const k = smooth(0, 1, sk); // reaching up when she starts, lowering when she stops
+          // dragging: along this stroke, in a soft bend. Lifted: from the end
+          // of this stroke back up to the start of the next.
+          let gx, gy;
+          if (dragging) {
+            gx = lerp(S.x0, S.x1, d) + S.bow * Math.sin(Math.PI * d);
+            gy = lerp(S.top, S.bottom, d);
+          } else {
+            const r = 1 - d; // 0 at the bottom … 1 back up
+            gx = lerp(S.x1, N.x0, r);
+            gy = lerp(S.bottom, N.top, r);
+          }
+          const px = lerp(sx, ox + side * gx, k);
+          const py = lerp(sy + 6, gy, k);
+          // a soft elbow bulging outward, more when the paw is low (leg bent)
+          const ex = (sx + px) / 2 + side * (3 + 6 * d) * k;
+          const ey = (sy + py) / 2;
+          arm.leg.setAttribute("d", taper(sx, sy, ex, ey, px, py, A.width[0], A.width[1]));
+          arm.paw.setAttribute("cx", f2(px));
+          arm.paw.setAttribute("cy", f2(py));
+          arm.paw.setAttribute("r", f2(A.paw * (1 - 0.12 * lift)));
+
+          const drawing = on && dragging && k > 0.95 && !held && !frozen.trans;
+          if (drawing && !arm.wasDragging) arm.mark = startMark(px, py - A.paw + 2);
+          if (drawing && arm.mark) updateMark(arm.mark, px, py - A.paw + 2);
+          if (!drawing && arm.mark) { endMark(arm.mark); arm.mark = null; }
+          arm.wasDragging = drawing;
+        });
+      }
 
       // depth: turning the head slides the face over the skull, the far eye
       // gets narrower and the ears shift the other way
@@ -800,13 +942,25 @@
         // lying: the face is the low front strip, plus the ear corner
         if (from === "walk") {
           const lx = sp.face.x < 0 ? 240 - gx : gx; // undo the mirror
-          part = lx > 112 && gy < 158 ? "head" : "body";
+          part = lx > 112 && gy < 165 ? "head" : "body";
         } else if (from === "loaf") part = (gx > 45 && gy > 168) || gx > 175 ? "head" : "body";
         else part = on(".head") || gy < 118 ? "head" : "body";
         grip = { part, x: gx, y: gy, from };
         return part;
       },
       setFangs(on) { fangsOn = !!on; },
+      // scratch marks belong on the screen, not on the cat: before she moves
+      // away this hands them over as a standalone <svg> (same size and
+      // coordinates as the cat's own) and clears them here. null if none.
+      takeMarks() {
+        for (const R of Object.values(rigs)) (R.arms || []).forEach((a) => { if (a.mark) { endMark(a.mark); a.mark = null; } });
+        if (!marks.childElementCount) return null;
+        const out = el("svg", { class: "cat", viewBox: "0 0 240 256" });
+        el("defs", {}, out).appendChild(defs.querySelector(`#chalk${id}`).cloneNode(true));
+        out.appendChild(marks.cloneNode(true));
+        marks.replaceChildren();
+        return out;
+      },
       // walking: which way she faces (1 right, -1 left) and how fast she goes
       setFacing(dir) {
         facing = dir < 0 ? -1 : 1;
