@@ -67,3 +67,7 @@ body {
 .cat .bubbles { pointer-events: none; }
 .cat .bubble-ring { fill: rgba(243, 240, 234, 0.08); stroke: #f3f0ea; stroke-width: 1.3; }
 .cat .bubble-shine { fill: none; stroke: #f3f0ea; stroke-width: 1.1; stroke-linecap: round; }
+
+/* landing: little chalky dust puffs */
+.cat .dust { pointer-events: none; }
+.cat .puff { fill: #ebe8e2; }

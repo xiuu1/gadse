@@ -206,22 +206,34 @@ function stopWalk() {
 }
 
 // ---------------------------------------------------------------------------
-// Scratch marks are on the screen, not on the cat: when she's about to move
-// away (picked up, walking off, called home) her marks are handed to the
-// marks window, which stays where they were drawn while they fade. In the
-// browser preview they're pinned to the page instead.
+// Scratch marks, hearts and dream bubbles are on the screen, not on the cat:
+// when she's about to move away (picked up, walking off, called home) they're
+// handed to the marks window, which stays where they were while they fade or
+// float on. In the browser preview they're pinned to the page instead.
 // ---------------------------------------------------------------------------
 function leaveMarks() {
-  const snap = cat.takeMarks();
-  if (!snap) return;
+  const left = cat.takeMarks();
+  if (!left) return;
   if (win) {
-    TAURI.event.emitTo("marks", "marks", { svg: snap.outerHTML, x: winInfo.x, y: winInfo.y, onTop });
+    TAURI.event.emitTo("marks", "marks", {
+      svg: left.svg.outerHTML, floaters: left.floaters, filter: left.filter,
+      x: winInfo.x, y: winInfo.y, onTop,
+    });
     return;
   }
+  const snap = left.svg;
   const r = stage.getBoundingClientRect();
   snap.style.cssText = `position:absolute;left:${r.left + scrollX}px;top:${r.top + scrollY}px;width:${r.width}px;height:${r.height}px;pointer-events:none`;
   document.body.appendChild(snap);
-  setTimeout(() => snap.remove(), 2800);
+  const floats = GadseRig.floaters(snap, left.filter);
+  const now = () => performance.now() / 1000;
+  floats.adopt(left.floaters, now());
+  const until = Date.now() + Math.max(2800, floats.left(now()) * 1000 + 100);
+  (function tick() {
+    floats.update(now());
+    if (Date.now() < until) requestAnimationFrame(tick);
+    else snap.remove();
+  })();
 }
 
 function fallAsleep() {
@@ -296,6 +308,30 @@ function startHeld() {
   document.documentElement.classList.add("dragging");
   cat.setHeld(true); // first, so getting up from lying is quick
   cat.setState("held", HELD_FACE[grabbedBy] || {});
+}
+
+// Letting go: she doesn't spring back up into her old spot, she drops and
+// lands a little below where her dangling feet were. The window itself falls,
+// moved every frame (like walking), so she never jumps.
+const LAND_BELOW_FEET = 12;
+async function dropDown() {
+  const feet = cat.footDrop();
+  if (feet <= 0) return;
+  let dy = feet + LAND_BELOW_FEET;
+  // not below the bottom of the screen (the taskbar counts as floor)
+  if (win) {
+    const a = await screenArea();
+    if (a) {
+      const floor = (a.y + a.h) / a.scale;
+      const ground = mover.y + PAD + 16 + 231; // where her feet touch down
+      dy = Math.min(dy, Math.max(0, floor - ground));
+    }
+  }
+  dy = Math.round(dy);
+  if (dy <= 0) return;
+  const x = mover.x, y = mover.y + dy;
+  mover.y = y; // where she ends up
+  cat.fall(dy, (off) => mover.moveTo(x, y + off));
 }
 
 function endHeld() {
@@ -488,6 +524,7 @@ async function release(e) {
     await mover.idle();
     mover.x = d.wx + motion.x - d.sx;
     mover.y = d.wy + motion.y - d.sy;
+    await dropDown();
     endHeld();
     await mover.shrink();
   } else if (press && e.type === "pointerup") {

@@ -12,6 +12,8 @@
          the middle of a drag could steal the cat's pointer capture). The cat
          sends its marks here and they fade where they were drawn. -->
     <div id="stage"></div>
+    <!-- for GadseRig.floaters: hearts and bubbles keep floating here -->
+    <script src="cat.js"></script>
     <script>
       const T = window.__TAURI__;
       const win = T.window.getCurrentWindow();
@@ -21,14 +23,24 @@
       stage.style.top = `${PAD}px`;
       win.setIgnoreCursorEvents(true);
 
+      const now = () => performance.now() / 1000;
       let clearTimer = null;
+      let floats = null;
       T.event.listen("marks", async ({ payload }) => {
         clearTimeout(clearTimer);
         stage.innerHTML = payload.svg;
+        // hearts and bubbles still in the air float on from where they were
+        floats = GadseRig.floaters(stage.firstElementChild, payload.filter);
+        floats.adopt(payload.floaters || [], now());
         await win.setAlwaysOnTop(payload.onTop);
         await win.setPosition(new T.dpi.PhysicalPosition(payload.x, payload.y));
-        clearTimer = setTimeout(() => (stage.innerHTML = ""), 2800);
+        const ms = Math.max(2800, floats.left(now()) * 1000 + 100);
+        clearTimer = setTimeout(() => { stage.innerHTML = ""; floats = null; }, ms);
       });
+      (function tick() {
+        if (floats) floats.update(now());
+        requestAnimationFrame(tick);
+      })();
     </script>
   </body>
 </html>

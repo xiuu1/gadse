@@ -13,6 +13,7 @@
 //   cat.setState(name, overrides?), cat.state, cat.pose
 //   cat.grab(clientX, clientY, target) before setHeld: where she's held
 //   cat.setHeld(bool), cat.setVelocity(vx, vy)   (px/s while held)
+//   cat.footDrop(), cat.fall(dy, onMove)   (letting go: she drops onto a spot below her feet)
 //   cat.setFacing(dir), cat.setPace(pxPerSec)   (walking)
 //   cat.blink(), cat.twitchEar(), cat.bump(), cat.heart(side), cat.dream(n), cat.setFangs(bool)
 (function () {
@@ -119,6 +120,11 @@
       // the top and at the bottom of a stroke.
       arms: { shoulder: [10, 158], top: 42, bottom: 124, x: [13, 19], width: [24, 17], paw: 10.5 },
       tail: { base: [-20, 222], angle: 182, curl: 11, n: 10, len: 9.5, width: 23, tip: 12.5 },
+      // little hind feet, tucked away inside the body while she sits; when
+      // she's picked up they slide out below her and dangle, swinging a beat
+      // behind the body like loose weights. x: each hip, hip: hip height,
+      // len: how far a foot hangs out, width: at the hip and the foot
+      feet: { x: [-15, 15], hip: 216, len: 26, width: [17, 13] },
       hearts: [120, 26],
       tiltScale: 1, depth: 1,
       shadow: [120, 48],
@@ -407,6 +413,8 @@
     const tailTip = el("circle", { class: "tail-tip", r: P.tail.tip }, bodySil);
     const body = el("path", { class: "body", d: P.body }, bodySil);
     const legs = (P.legs || []).map(() => el("path", { class: "leg" }, bodySil));
+    // dangling feet go behind the body, so they grow out from under it
+    const feet = P.feet ? P.feet.x.map(() => bodySil.insertBefore(el("path", { class: "leg" }, bodySil), body)) : null;
 
     const head = el("g", { class: "head" }, dangle);
     const headSil = el("g", { class: "sil", filter: `url(#fur${id})` }, head);
@@ -443,9 +451,100 @@
       arms.sil = armSil;
     }
 
-    return { P, root, dangle, tail, tailTip, body, legs, arms, head, earGroup, ears, face, eyes, ticks, fangs };
+    return { P, root, dangle, tail, tailTip, body, legs, feet, arms, head, earGroup, ears, face, eyes, ticks, fangs };
   }
 
+
+  // ---------------------------------------------------------------------------
+  // Floaters: hearts when she's petted and dream bubbles while she sleeps.
+  // Small, white and chalky like her face lines (the same line boil). Hearts
+  // pop in, float up with a gentle sway and fade out softly; bubbles are thin
+  // rings with a little shine that drift up slowly, swell a touch and fade.
+  // Used by the cat and by the marks window, which takes them over (with
+  // their age) when she's moved away, so they stay where they were.
+  // ---------------------------------------------------------------------------
+  function heartPath() {
+    const j = () => rand(-0.7, 0.7);
+    return (
+      `M${f2(j() * 0.5)} ${f2(7 + j())} ` +
+      `C ${f2(-5 + j())} ${f2(3.5 + j())}, ${f2(-10 + j())} ${f2(0 + j())}, ${f2(-9.2 + j())} ${f2(-4.4 + j())} ` +
+      `C ${f2(-8.4 + j())} ${f2(-8.6 + j())}, ${f2(-3 + j())} ${f2(-9.4 + j())}, ${f2(j() * 0.5)} ${f2(-5 + j())} ` +
+      `C ${f2(3 + j())} ${f2(-9.6 + j())}, ${f2(8.8 + j())} ${f2(-8.6 + j())}, ${f2(9.4 + j())} ${f2(-4.2 + j())} ` +
+      `C ${f2(10 + j())} ${f2(0 + j())}, ${f2(5 + j())} ${f2(3.5 + j())}, ${f2(j() * 0.5)} ${f2(7 + j())} Z`
+    );
+  }
+
+  function floaters(svg, filterId) {
+    const layer = (cls) => el("g", { class: cls, transform: "translate(0 16)", filter: `url(#${filterId})` }, svg);
+    const heartLayer = layer("hearts"), bubbleLayer = layer("bubbles");
+    const items = [];
+
+    function draw(f) {
+      if (f.kind === "heart") {
+        f.el = el("path", { class: "heart", d: f.d }, heartLayer);
+      } else {
+        f.el = el("g", { class: "bubble" }, bubbleLayer);
+        el("circle", { class: "bubble-ring", r: 7.5 }, f.el);
+        el("path", { class: "bubble-shine", d: "M-4.6 -1.6 C -4.3 -3.4, -3 -4.5, -1.4 -4.8" }, f.el);
+      }
+      f.el.style.opacity = "0";
+      items.push(f);
+    }
+
+    function heart(h, age, p) {
+      // pop in with a little overshoot, then settle
+      const q = Math.min(1, age / 0.32);
+      const pop = 1 + 2.2 * (q - 1) ** 3 + 1.2 * (q - 1) ** 2;
+      // shrink a little and fade at the end
+      const out = smooth(0.62, 1, p);
+      const scale = h.size * pop * (1 - 0.25 * out);
+      // float up, slowing down; sway and tilt gently
+      const rise = 1 - (1 - p) ** 2.2;
+      const x = h.x + h.drift * rise + 3.2 * Math.sin(age * 3.4 + h.phase) * smooth(0, 0.3, p);
+      const y = h.y - 42 * rise;
+      const rot = h.rot + 10 * Math.sin(age * 2.6 + h.phase);
+      h.el.setAttribute("transform", `translate(${f2(x)} ${f2(y)}) rotate(${f2(rot)}) scale(${scale.toFixed(3)})`);
+      h.el.style.opacity = (smooth(0, 0.08, p) * (1 - out)).toFixed(3);
+    }
+
+    function bubble(b, age, p) {
+      // swell in softly, keep growing a little as it rises
+      const grow = smooth(0, 0.18, p);
+      const scale = b.size * (0.35 + 0.65 * grow) * (1 + 0.3 * p);
+      const rise = 1 - (1 - p) ** 1.6;
+      const x = b.x + b.drift * rise + 4 * Math.sin(age * 1.3 + b.phase) * smooth(0, 0.25, p);
+      const y = b.y - 62 * rise;
+      // a slow wobble, as if it's soft
+      const wob = 0.05 * Math.sin(age * 2.2 + b.phase);
+      b.el.setAttribute("transform", `translate(${f2(x)} ${f2(y)}) scale(${(scale * (1 + wob)).toFixed(3)} ${(scale * (1 - wob)).toFixed(3)})`);
+      b.el.style.opacity = (0.85 * smooth(0, 0.12, p) * (1 - smooth(0.6, 1, p))).toFixed(3);
+    }
+
+    return {
+      // f: { kind: "heart" | "bubble", t0 (on the clock passed to update), life, … }
+      add: draw,
+      update(t) {
+        for (let i = items.length - 1; i >= 0; i--) {
+          const f = items[i];
+          const age = t - f.t0;
+          if (age < 0) { f.el.style.opacity = "0"; continue; }
+          const p = age / f.life;
+          if (p >= 1) { f.el.remove(); items.splice(i, 1); continue; }
+          (f.kind === "heart" ? heart : bubble)(f, age, p);
+        }
+      },
+      // hand them all over (age instead of t0) and forget them here
+      take(t) {
+        const out = items.map(({ el: e, t0, ...f }) => { e.remove(); return { ...f, age: t - t0 }; });
+        items.length = 0;
+        return out;
+      },
+      // take over handed-over floaters, on this clock (seconds)
+      adopt(list, t) { for (const { age, ...f } of list) draw({ ...f, t0: t - age }); },
+      // seconds until the last one is gone
+      left(t) { return items.reduce((m, f) => Math.max(m, f.t0 + f.life - t), 0); },
+    };
+  }
 
   // ---------------------------------------------------------------------------
   // create
@@ -462,66 +561,41 @@
     // fades once the paw lifts off
     const marks = el("g", { class: "marks", transform: "translate(0 16)", filter: `url(#chalk${id})` }, svg);
 
-    // hearts when she's petted: small and white, chalky like her face lines
-    // (same line boil), each one a little lopsided. They pop in,
-    // float up with a gentle sway and fade out softly (animated in frame()).
-    const heartLayer = el("g", { class: "hearts", transform: "translate(0 16)", filter: `url(#chalk${id})` }, svg);
-    const hearts = [];
-    function heartPath() {
-      const j = () => rand(-0.7, 0.7);
-      return (
-        `M${f2(j() * 0.5)} ${f2(7 + j())} ` +
-        `C ${f2(-5 + j())} ${f2(3.5 + j())}, ${f2(-10 + j())} ${f2(0 + j())}, ${f2(-9.2 + j())} ${f2(-4.4 + j())} ` +
-        `C ${f2(-8.4 + j())} ${f2(-8.6 + j())}, ${f2(-3 + j())} ${f2(-9.4 + j())}, ${f2(j() * 0.5)} ${f2(-5 + j())} ` +
-        `C ${f2(3 + j())} ${f2(-9.6 + j())}, ${f2(8.8 + j())} ${f2(-8.6 + j())}, ${f2(9.4 + j())} ${f2(-4.2 + j())} ` +
-        `C ${f2(10 + j())} ${f2(0 + j())}, ${f2(5 + j())} ${f2(3.5 + j())}, ${f2(j() * 0.5)} ${f2(7 + j())} Z`
-      );
-    }
-    function updateHearts() {
-      for (let i = hearts.length - 1; i >= 0; i--) {
-        const h = hearts[i];
-        const age = t - h.t0;
-        if (age < 0) { h.el.style.opacity = "0"; continue; }
-        const p = age / h.life;
-        if (p >= 1) { h.el.remove(); hearts.splice(i, 1); continue; }
-        // pop in with a little overshoot, then settle
-        const q = Math.min(1, age / 0.32);
-        const pop = 1 + 2.2 * (q - 1) ** 3 + 1.2 * (q - 1) ** 2;
-        // shrink a little and fade at the end
-        const out = smooth(0.62, 1, p);
-        const scale = h.size * pop * (1 - 0.25 * out);
-        // float up, slowing down; sway and tilt gently
-        const rise = 1 - (1 - p) ** 2.2;
-        const x = h.x + h.drift * rise + 3.2 * Math.sin(age * 3.4 + h.phase) * smooth(0, 0.3, p);
-        const y = h.y - 42 * rise;
-        const rot = h.rot + 10 * Math.sin(age * 2.6 + h.phase);
-        h.el.setAttribute("transform", `translate(${f2(x)} ${f2(y)}) rotate(${f2(rot)}) scale(${scale.toFixed(3)})`);
-        h.el.style.opacity = (smooth(0, 0.08, p) * (1 - out)).toFixed(3);
+    // hearts (petting) and dream bubbles (sleeping): see floaters() above.
+    // They belong to the spot on the screen, not to her: when she's moved
+    // away they're handed over (takeMarks) and float on where they were.
+    const floats = floaters(svg, `chalk${id}`);
+    // landing dust: little chalky puffs that skid out sideways from her feet
+    // and fade
+    const dustLayer = el("g", { class: "dust", transform: "translate(0 16)", filter: `url(#chalk${id})` }, svg);
+    const dust = [];
+    function puffDust(strength) {
+      const n = 2 + Math.round(2 * strength);
+      for (let i = 0; i < n; i++) {
+        const side = i % 2 ? 1 : -1;
+        const c = el("circle", { class: "puff", r: 1 }, dustLayer);
+        c.style.opacity = "0";
+        dust.push({
+          el: c, t0: t, life: rand(0.45, 0.7),
+          x: 120 + side * rand(14, 26), y: 229 - rand(0, 4),
+          vx: side * rand(28, 60) * (0.6 + strength), vy: -rand(8, 22) * (0.6 + strength), r: rand(2.6, 4.2) * (0.8 + 0.4 * strength),
+        });
       }
     }
-    // dream bubbles while she sleeps: thin chalky rings with a little shine,
-    // drifting up slowly and lazily, swelling a touch, then fading away
-    const bubbleLayer = el("g", { class: "bubbles", transform: "translate(0 16)", filter: `url(#chalk${id})` }, svg);
-    const bubbles = [];
-    function updateBubbles() {
-      for (let i = bubbles.length - 1; i >= 0; i--) {
-        const b = bubbles[i];
-        const age = t - b.t0;
-        if (age < 0) { b.el.style.opacity = "0"; continue; }
-        const p = age / b.life;
-        if (p >= 1) { b.el.remove(); bubbles.splice(i, 1); continue; }
-        // swell in softly, keep growing a little as it rises
-        const grow = smooth(0, 0.18, p);
-        const scale = b.size * (0.35 + 0.65 * grow) * (1 + 0.3 * p);
-        const rise = 1 - (1 - p) ** 1.6;
-        const x = b.x + b.drift * rise + 4 * Math.sin(age * 1.3 + b.phase) * smooth(0, 0.25, p);
-        const y = b.y - 62 * rise;
-        // a slow wobble, as if it's soft
-        const wob = 0.05 * Math.sin(age * 2.2 + b.phase);
-        b.el.setAttribute("transform", `translate(${f2(x)} ${f2(y)}) scale(${(scale * (1 + wob)).toFixed(3)} ${(scale * (1 - wob)).toFixed(3)})`);
-        b.el.style.opacity = (0.85 * smooth(0, 0.12, p) * (1 - smooth(0.6, 1, p))).toFixed(3);
+    function updateDust() {
+      for (let i = dust.length - 1; i >= 0; i--) {
+        const d = dust[i];
+        const p = (t - d.t0) / d.life;
+        if (p >= 1) { d.el.remove(); dust.splice(i, 1); continue; }
+        // shoots out, then slows right down, like a puff in the air
+        const e = 1 - (1 - p) ** 3;
+        d.el.setAttribute("cx", f2(d.x + d.vx * 0.35 * e));
+        d.el.setAttribute("cy", f2(d.y + d.vy * 0.35 * e));
+        d.el.setAttribute("r", f2(d.r * (0.6 + 0.7 * e)));
+        d.el.style.opacity = (0.75 * (1 - p) * smooth(0, 0.08, p)).toFixed(3);
       }
     }
+
     function startMark(x, y) {
       while (marks.childElementCount > 5) marks.firstChild.remove();
       const g = el("g", { class: "mark" }, marks);
@@ -581,7 +655,14 @@
       offX: { x: 0, v: 0 }, // moves the grabbed point under the hand
       offY: { x: 0, v: 0 },
       sag: { x: 0, v: 0 }, // 1 = held around the belly like a sack
+      feetOut: { x: 0, v: 0 }, // 1 = feet hanging out below her (held)
+      feetSwing: { x: 0, v: 0 }, // deg, the feet lag behind the body's swing
+      jiggle: { x: 0, v: 0 }, // landing: + = squashed; a soft, slow wobble
     };
+    // let go: she drops from where she hung (y < 0: above her spot) and lands.
+    // The cat isn't moved inside her box: onMove(y) moves her window, every
+    // frame, like walking does (so there's no jump when the window catches up)
+    const fall = { y: 0, v: 0, on: false, onMove: null };
 
     function setTargets(name, overrides) {
       const { pose: _p, ...params } = STATES[name];
@@ -653,9 +734,31 @@
       else spring(sp.swing, held ? clamp(-vx * 0.04, -30, 30) : 0, 38, 5.5, dt);
       spring(sp.tailSwing, -sp.swing.x * 1.6 + (held ? 6 : 0), 16, 2.6, dt);
       spring(sp.stretch, part === "head" ? 1.14 : part === "body" ? 1.05 : 1, 55, 8, dt);
-      spring(sp.squash, 1, 140, 9, dt);
-      spring(sp.earFlop, held ? clamp(vy * 0.035, -25, 30) + 8 : 0, 30, 4, dt);
+      // falling: a little taller and thinner the faster she goes; landing:
+      // a soft squash, then her body wobbles like jelly for a moment
+      spring(sp.squash, fall.on ? 1 + Math.min(0.06, fall.v / 12000) : 1, 140, 9, dt);
+      spring(sp.jiggle, 0, 170, 11, dt); // one juicy wobble, then still
+      if (fall.on) {
+        fall.v += 2400 * dt;
+        fall.y += fall.v * dt;
+        if (fall.y >= 0) {
+          const hit = fall.v;
+          fall.y = 0;
+          fall.on = false;
+          sp.squash.x = Math.min(sp.squash.x, 1 - clamp(hit / 6000, 0.02, 0.08));
+          sp.squash.v = 0;
+          sp.jiggle.v += clamp(hit * 0.003, 0.4, 1.6);
+          sp.earFlop.v += hit * 0.06;
+          if (hit > 300) puffDust(clamp(hit / 1400, 0, 0.6));
+        }
+        if (fall.onMove) fall.onMove(fall.y);
+      }
+      spring(sp.earFlop, held ? clamp(vy * 0.035, -25, 30) + 8 : fall.on && fall.v > 0 ? clamp(fall.v * 0.02, 0, 22) : 0, 30, 4, dt);
       spring(sp.sag, part === "body" ? 1 : 0, 40, 9, dt);
+      // the feet slide out with a little overshoot, and swing loosely: a
+      // softer pendulum than the body, so they trail behind and keep going
+      spring(sp.feetOut, held ? 1 : 0, held ? 70 : 110, held ? 9 : 16, dt);
+      spring(sp.feetSwing, -sp.swing.x * 1.2 + (held ? clamp(-vx * 0.012, -14, 14) : 0), 18, 2.4, dt);
       // (the window has room for ~100 units around the cat)
       const ofx = held ? clamp(grip.x - anchorNow[0], -100, 100) : 0;
       const ofy = held ? clamp(grip.y - anchorNow[1], -100, 100) : 0;
@@ -694,8 +797,8 @@
         R.face.style.opacity = tp ? (1 - smooth(0.04, 0.35, tp.g)).toFixed(3) : "";
         if (visible) apply(R, name, blink, ts || { sx: 1, sy: 1 });
       }
-      updateHearts();
-      updateBubbles();
+      floats.update(t);
+      updateDust();
       requestAnimationFrame(frame);
     }
 
@@ -764,7 +867,7 @@
       const breath = Math.sin(breathPhase) * 0.5 + 0.5;
       const purr = cur.purr * Math.sin(purrPhase) * 0.45;
 
-      const sq = sp.squash.x;
+      const sq = sp.squash.x * (1 - sp.jiggle.x);
       const bodyScaleY = sq * (1 + 0.014 * cur.breathe * breath) * ts.sy;
       const bodyScaleX = (1 / Math.sqrt(Math.max(0.5, sq))) * ts.sx;
 
@@ -804,6 +907,33 @@
 
       // body stretch from the neck when held (sit only)
       const stretch = sit ? sp.stretch.x : 1;
+
+      // held: the little hind feet hang out below her and dangle. They hang
+      // from the hips (which move down with the stretched body), trail the
+      // body's swing and paddle a tiny bit, each foot out of step.
+      if (R.feet) {
+        const F = P.feet, out = sp.feetOut.x;
+        const show = out > 0.02;
+        R.feet.forEach((foot, i) => {
+          foot.style.display = show ? "" : "none";
+          if (!show) return;
+          const hx = ox + F.x[i];
+          const hipY = oy + P.bodyTop + (F.hip - P.bodyTop) * stretch;
+          const kick = 4 * out * Math.sin(t * 2.3 + i * Math.PI) + (i ? 3 : -3) * out;
+          const a = (sp.feetSwing.x + kick) * DEG;
+          const L = F.len * out;
+          const fx = hx + Math.sin(a) * L * 1.15, fy = hipY + Math.cos(a) * L * 1.15 + 6;
+          const kx = (hx + fx) / 2, ky = (hipY + fy) / 2;
+          const [wt, wb] = F.width;
+          const wm = (wt + wb) / 2, r = wb / 2;
+          foot.setAttribute(
+            "d",
+            `M${f2(hx - wt / 2)} ${f2(hipY)} Q${f2(kx - wm / 2)} ${f2(ky)} ${f2(fx - r)} ${f2(fy)} ` +
+              `A${f2(r)} ${f2(r)} 0 0 0 ${f2(fx + r)} ${f2(fy)} ` +
+              `Q${f2(kx + wm / 2)} ${f2(ky)} ${f2(hx + wt / 2)} ${f2(hipY)} Z`,
+          );
+        });
+      }
       const walkBody = G
         ? `translate(0 ${f2(bob)}) rotate(${f2(G.pitch)} 120 170) translate(120 205) scale(${(1 + 0.6 * G.squash).toFixed(4)} ${(1 - G.squash).toFixed(4)}) translate(-120 -205) `
         : "";
@@ -1033,17 +1163,20 @@
         return part;
       },
       setFangs(on) { fangsOn = !!on; },
-      // scratch marks belong on the screen, not on the cat: before she moves
-      // away this hands them over as a standalone <svg> (same size and
-      // coordinates as the cat's own) and clears them here. null if none.
+      // scratch marks, hearts and bubbles belong on the screen, not on the
+      // cat: before she moves away this hands them over: a standalone <svg>
+      // (same size and coordinates as the cat's own) holding the marks, plus
+      // the floaters still in the air (for GadseRig.floaters().adopt), and
+      // clears them here. null if there's nothing.
       takeMarks() {
         for (const R of Object.values(rigs)) (R.arms || []).forEach((a) => { if (a.mark) { endMark(a.mark); a.mark = null; } });
-        if (!marks.childElementCount) return null;
+        const floating = floats.take(t);
+        if (!marks.childElementCount && !floating.length) return null;
         const out = el("svg", { class: "cat", viewBox: "0 0 240 256" });
         el("defs", {}, out).appendChild(defs.querySelector(`#chalk${id}`).cloneNode(true));
         out.appendChild(marks.cloneNode(true));
         marks.replaceChildren();
-        return out;
+        return { svg: out, floaters: floating, filter: `chalk${id}` };
       },
       // walking: which way she faces (1 right, -1 left) and how fast she goes
       setFacing(dir) {
@@ -1063,11 +1196,39 @@
           frozen.trans = p;
         }
       },
+      // while held: how far (px) her lowest dangling foot hangs below the
+      // spot where she normally stands; 0 if no feet are out
+      footDrop() {
+        const R = rigs.sit;
+        const m = scene.getScreenCTM();
+        if (!R.feet || !m || sp.feetOut.x < 0.3) return 0;
+        const inv = m.inverse();
+        let low = -Infinity;
+        for (const foot of R.feet) {
+          if (foot.style.display === "none") continue;
+          const b = foot.getBoundingClientRect();
+          const pt = svg.createSVGPoint();
+          pt.x = b.left + b.width / 2;
+          pt.y = b.bottom;
+          low = Math.max(low, pt.matrixTransform(inv).y);
+        }
+        return Math.max(0, low - 231);
+      },
+      // let go: she drops dy px. onMove(y) is called every frame with how far
+      // above the landing spot she is (-dy … 0), to move her window
+      fall(dy, onMove) {
+        if (dy <= 0) return;
+        fall.y = -dy;
+        fall.v = 0;
+        fall.onMove = onMove;
+        fall.on = true;
+      },
       setHeld(h) {
-        if (held && !h) {
+        if (held && !h && !fall.on) {
           sp.squash.x = 0.84; // land
           sp.squash.v = 0;
         }
+        if (h) fall.on = false; // caught mid-air
         held = h;
       },
       setVelocity(vx, vy) { vel.x = vx; vel.y = vy; },
@@ -1077,10 +1238,8 @@
       // a heart floats up from her (side: -1 left / 1 right, leans that way)
       heart(side = 0, delay = 0) {
         const P = POSES[pose];
-        const el_ = el("path", { class: "heart", d: heartPath() }, heartLayer);
-        el_.style.opacity = "0";
-        hearts.push({
-          el: el_, t0: t + delay, life: rand(1.6, 2),
+        floats.add({
+          kind: "heart", d: heartPath(), t0: t + delay, life: rand(1.6, 2),
           x: P.hearts[0] + side * 10 + rand(-22, 22), y: P.hearts[1] + rand(2, 14),
           drift: side * rand(4, 10) + rand(-5, 5), rot: rand(-14, 14), phase: rand(0, 6.28), size: rand(0.7, 0.85),
         });
@@ -1093,12 +1252,8 @@
         const sx = rand(x0, x1), sy = rand(y0, y1);
         let delay = 0;
         for (let i = 0; i < n; i++) {
-          const g = el("g", { class: "bubble" }, bubbleLayer);
-          el("circle", { class: "bubble-ring", r: 7.5 }, g);
-          el("path", { class: "bubble-shine", d: "M-4.6 -1.6 C -4.3 -3.4, -3 -4.5, -1.4 -4.8" }, g);
-          g.style.opacity = "0";
-          bubbles.push({
-            el: g, t0: t + delay, life: rand(4.2, 5.6),
+          floats.add({
+            kind: "bubble", t0: t + delay, life: rand(4.2, 5.6),
             x: sx + rand(-6, 6), y: sy + rand(-3, 3),
             drift: rand(-10, 10), phase: rand(0, 6.28), size: rand(0.65, 1.1),
           });
@@ -1114,5 +1269,5 @@
     return api;
   }
 
-  window.GadseRig = { create, STATES };
+  window.GadseRig = { create, STATES, floaters };
 })();

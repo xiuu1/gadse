@@ -43,9 +43,12 @@ Two hidden values drive her behaviour:
 
 ## Interactions
 - **Click:** pet her (happy eyes, purr wiggle, hearts). Clicking a sleeping cat wakes her up.
+- Hearts and dream bubbles belong to the spot on the screen, like scratch marks: when she's picked up, walks off or is called home, the ones still in the air stay behind and float on there (in the marks window).
 - **Drag:** pick her up (big eyes, she dangles). The tail and ears can't be clicked or grabbed (clicks go through them). How she hangs depends on where you grab her:
   - **head:** dangles from the scruff, body stretches down.
   - **body:** held around the belly like a heavy sack: head sinks into her shoulders, tail hangs, she swings only a little.
+  - Either way her two little hind feet slide out from under her and dangle, swinging a beat behind her body and paddling a tiny bit; they tuck away again when she's put down.
+  - **Letting go:** she doesn't spring back up into her old spot: she drops and lands a little below where her dangling feet were (never below the taskbar). She stretches a touch as she falls, lands softly with a few small chalky dust puffs, and her body gives one juicy jelly wobble (a squash, one rebound, then still). Her whole window falls, moved every frame like when walking, so she never jumps.
 - **Right-click:** settings.
 - *Later:* she reacts when the cursor is near her and swipes at it.
 
