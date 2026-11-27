@@ -40,10 +40,12 @@
     purr: 0, // vibration
     tailCurl: 0, tailAmp: 4, tailSpeed: 1, tailBase: 0,
     tailWrap: 0, // lying: 1 = tail wrapped around her along the floor
+    tailFlat: 0, // lying: 1 = tail lying straight out behind her, flat on the floor
     breathe: 1, breatheSpeed: 1,
     drift: 1, // idle head drift
     blinkEvery: 4.5, // average seconds between blinks
     saccade: 1, // how much the eyes wander on their own
+    bounce: 1, // walking: how springy the step is (foot lift, bob, head nod)
     scratch: 0, // sitting: 1 = front legs up against the screen, scratching
   };
 
@@ -63,6 +65,9 @@
     // --- walking: side view on four legs, head turned toward us (the rig faces
     // right; cat.setFacing mirrors her, cat.setPace sets the leg speed)
     walk: { pose: "walk", turn: 0.45, lookX: 2, eye: 1.02, rough: 0.9, earL: -2, earR: -4, tailAmp: 3.5, tailSpeed: 0.9, drift: 0.25, blinkEvery: 4, saccade: 0.5, breathe: 0.4 },
+    // proud: tail straight up with just the tip hooked, head held high, ears
+    // perked, a springy step
+    "walk-proud": { pose: "walk", turn: 0.4, lookX: 2.5, lookY: -1.5, hy: -7, eye: 1.04, rough: 0.85, earL: -10, earR: -12, tailBase: 52, tailCurl: -9, tailAmp: 2.5, tailSpeed: 0.8, bounce: 1.5, drift: 0.2, blinkEvery: 5, saccade: 0.4, breathe: 0.4 },
     held: { pose: "sit", eye: 1.16, rough: 0.7, spark: 1, drift: 0, blinkEvery: 20, saccade: 0, tailAmp: 1.5, tailSpeed: 0.8, tailBase: -86, tailCurl: -9, earL: 10, earR: 10 },
 
     // --- lying: made for the flat pose. The ear lies flat to the side most of
@@ -75,6 +80,8 @@
     "lie-petted": { pose: "loaf", happy: 1, purr: 1, earR: 4, tailAmp: 4, tailSpeed: 1.2, drift: 0.3, saccade: 0 },
     "lie-startled": { pose: "loaf", eye: 1.07, rough: 0.6, spark: 1, earR: -34, tailAmp: 0, drift: 0, blinkEvery: 30, saccade: 0 },
     sleep: { pose: "loaf", closed: 1, earR: 8, breathe: 2.2, breatheSpeed: 0.5, drift: 0.15, tailAmp: 0.6, tailSpeed: 0.25, tailWrap: 1, blinkEvery: 999, saccade: 0 },
+    // fast asleep, all stretched out: the tail lies straight and flat on the floor
+    "sleep-flat": { pose: "loaf", closed: 1, earR: 10, breathe: 2.4, breatheSpeed: 0.45, drift: 0.1, tailAmp: 0.4, tailSpeed: 0.2, tailFlat: 1, blinkEvery: 999, saccade: 0 },
   };
 
 
@@ -149,6 +156,8 @@
         base: [102, 130], angle: 256, curl: 13, curl2: -12, n: 11, len: 9.4, width: 26, tip: 13.5,
         // asleep: curls around her rear, then tucks forward along the floor
         wrap: { base: [36, 170], angle: 200, curl: -21.6, curl2: -1.5, width: 18, tip: 9.5 },
+        // fast asleep (tailFlat): straight out behind her, resting on the floor
+        flat: { base: [66, 210], angle: 181, curl: 0, curl2: 0, width: 21, tip: 11 },
       },
       hearts: [180, 150],
       tiltScale: 0.25, depth: 0.35,
@@ -174,7 +183,7 @@
       ],
       earRange: [-22, 42],
       eyes: [{ x: -36, y: 4, r: 19.5 }, { x: 38, y: 2, r: 21 }],
-      ticks: [null, [68, 17]],
+      ticks: [[-66, 20], [68, 17]],
       fangs: [1, 27, 1, 11],
       body: "M44 153 C 44 132, 68 123, 86 130 C 102 136, 124 141, 146 139 C 170 136, 189 152, 187 174 C 186 191, 174 200, 160 201 C 144 202, 132 210, 112 210 C 94 210, 86 204, 72 204 C 54 204, 40 191, 40 173 C 40 165, 42 159, 44 153 Z",
       bodyTop: 127,
@@ -411,7 +420,6 @@
 
     const ticks = el("g", { class: "ticks" }, face);
     const [tl, tr] = P.ticks;
-    // (no left whiskers when that side of the face is against her body)
     ticks.innerHTML =
       (tl ? `<path d="M${tl[0]} ${tl[1]} l-9 -1" /><path d="M${tl[0] + 1} ${tl[1] + 6} l-9 2" />` : "") +
       `<path d="M${tr[0]} ${tr[1]} l9 -2" /><path d="M${tr[0] - 1} ${tr[1] + 6} l9 1" />`;
@@ -665,26 +673,33 @@
     }
 
     // tail chain points for a pose (scene coords, before any dangle transform)
+    // how much of each lying tail shape to use: [own, wrapped, flat]
+    function tailMix(T) {
+      const kw = T.wrap ? clamp(cur.tailWrap, 0, 1) : 0;
+      const kf = T.flat ? clamp(cur.tailFlat, 0, 1 - kw) : 0;
+      return [1 - kw - kf, kw, kf];
+    }
+
     function tailChain(P, stretch) {
       const [ox, oy] = P.origin;
-      const T = P.tail, W = T.wrap;
-      const k = W ? clamp(cur.tailWrap, 0, 1) : 0; // 1 = wrapped around her
+      const T = P.tail, W = T.wrap, F = T.flat;
+      const [kn, k, kf] = tailMix(T); // k: wrapped around her, kf: flat on the floor
+      const mix = (own, w, fl) => own * kn + (W ? w * k : 0) + (F ? fl * kf : 0);
       const baseY = P.bodyTop + (T.base[1] - P.bodyTop) * stretch;
-      let x = ox + (W ? lerp(T.base[0], W.base[0], k) : T.base[0]);
-      let y = oy + (W ? lerp(baseY, W.base[1], k) : baseY);
+      let x = ox + mix(T.base[0], W && W.base[0], F && F.base[0]);
+      let y = oy + mix(baseY, W && W.base[1], F && F.base[1]);
       if (P.legs) {
         const G = gait(); // the tail root rides with the rocking body
         y += G.bob + G.dy(x);
       }
-      let a = (W ? lerp(T.angle + cur.tailBase, W.angle, k) : T.angle + cur.tailBase) * DEG;
+      let a = mix(T.angle + cur.tailBase, W && W.angle, F && F.angle) * DEG;
+      const curlOf = (S, f, from, to) => (S.curl2 != null ? lerp(S.curl, S.curl2, smooth(from, to, f)) : S.curl);
       const pts = [[x, y]];
       for (let i = 1; i <= T.n; i++) {
         const f = i / T.n;
-        const wave = cur.tailAmp * f * Math.sin(tailPhase - i * 0.55) * (1 - 0.7 * k);
+        const wave = cur.tailAmp * f * Math.sin(tailPhase - i * 0.55) * (1 - 0.7 * k - 0.9 * kf);
         const flick = cur.wiggle * 6 * f * f * Math.sin(tailPhase * 2.3 - i * 0.9);
-        let curl = T.curl2 != null ? lerp(T.curl, T.curl2, smooth(0.35, 0.75, f)) : T.curl;
-        if (W) curl = lerp(curl + cur.tailCurl, W.curl2 != null ? lerp(W.curl, W.curl2, smooth(0.72, 0.95, f)) : W.curl, k);
-        else curl += cur.tailCurl;
+        const curl = mix(curlOf(T, f, 0.35, 0.75) + cur.tailCurl, W && curlOf(W, f, 0.72, 0.95), F && curlOf(F, f, 0, 1));
         a += (curl + wave + flick + sp.tailSwing.x * f * 0.35) * DEG;
         x += Math.cos(a) * T.len;
         y += Math.sin(a) * T.len;
@@ -698,19 +713,21 @@
     // a beat later, like loose, soft parts.
     function gait() {
       const m = clamp(pace / 25, 0, 1);
+      const b = m * cur.bounce; // springier or more shuffling, per walk state
       const w = walkPhase;
       const pitch = 0.7 * m * Math.sin(2 * w - 0.6); // deg, + = nose down
       return {
         m,
-        bob: 1 * m * Math.cos(2 * w), // px down
-        squash: 0.012 * m * Math.cos(2 * w), // flatter when low
+        lift: b, // how high the feet come up
+        bob: 1 * b * Math.cos(2 * w), // px down
+        squash: 0.012 * b * Math.cos(2 * w), // flatter when low
         pitch,
         // how far a point at x moves down from the rocking
         dy: (x) => (x - 120) * Math.sin(pitch * DEG),
-        nod: 1.1 * m * Math.cos(2 * w - 1.2), // the head lags behind the body
+        nod: 1.1 * b * Math.cos(2 * w - 1.2), // the head lags behind the body
         roll: 1.2 * m * Math.sin(w - 0.5), // a slow bobble from side to side
         sway: 0.4 * m * Math.sin(2 * w - 1),
-        earFlop: 2.5 * m * Math.cos(2 * w - 1.9),
+        earFlop: 2.5 * b * Math.cos(2 * w - 1.9),
       };
     }
 
@@ -739,7 +756,7 @@
           const lift = Math.max(0, Math.sin(a));
           // the foot swings forward a bit faster than it pushes back
           const fx = L.x - P.stride * Math.cos(a + 0.35 * Math.sin(a)) * G.m;
-          const up = P.step * lift * lift * (3 - 2 * lift) * G.m;
+          const up = P.step * lift * lift * (3 - 2 * lift) * G.lift;
           // the hip/shoulder rides with the body and rolls up with its leg
           const hipY = P.hip - (L.far ? 4 : 0) + bob + G.dy(L.x) - up * 0.15;
           const footY = ground - 8 - (L.far ? 3 : 0) - up;
@@ -770,9 +787,10 @@
       const pts = tailChain(P, stretch);
       const [x, y] = pts[pts.length - 1];
       R.tail.setAttribute("d", smoothPath(pts));
-      const wk = T.wrap ? clamp(cur.tailWrap, 0, 1) : 0;
-      R.tail.setAttribute("stroke-width", f2(T.wrap ? lerp(T.width, T.wrap.width, wk) : T.width));
-      R.tailTip.setAttribute("r", f2(T.wrap ? lerp(T.tip, T.wrap.tip, wk) : T.tip));
+      const [tn, tw, tf] = tailMix(T);
+      const tmix = (key) => T[key] * tn + (T.wrap ? T.wrap[key] * tw : 0) + (T.flat ? T.flat[key] * tf : 0);
+      R.tail.setAttribute("stroke-width", f2(tmix("width")));
+      R.tailTip.setAttribute("r", f2(tmix("tip")));
       R.tailTip.setAttribute("cx", f2(x));
       R.tailTip.setAttribute("cy", f2(y));
 

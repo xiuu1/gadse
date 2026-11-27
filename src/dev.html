@@ -60,11 +60,14 @@
     <h2>Lying states</h2>
     <div class="box btns" id="states-lie"></div>
 
+    <h2>Walking states</h2>
+    <div class="box btns" id="states-walk"></div>
+    <div class="muted">Sends her on a walk in that style (even when roaming is off).</div>
+
     <h2>Actions</h2>
     <div class="box btns">
       <button data-cmd="wake">Wake up</button>
       <button data-cmd="pet">Pet</button>
-      <button data-cmd="walk">Walk</button>
     </div>
 
     <h2>Looks</h2>
@@ -96,11 +99,11 @@
       function buildStates(names) {
         for (const n of names) {
           const b = document.createElement("button");
-          b.textContent = n.replace(/^(sit|lie)-/, ""); // the section already says sitting / lying
+          b.textContent = n.replace(/^(sit|lie|walk)-/, ""); // the section already says sitting / lying / walking
           b.dataset.cmd = `state:${n}`;
           b.dataset.state = n;
-          const lyingState = n.startsWith("lie") || n === "sleep";
-          $(lyingState ? "states-lie" : "states-sit").appendChild(b);
+          const section = n.startsWith("lie") || n.startsWith("sleep") ? "states-lie" : n.startsWith("walk") ? "states-walk" : "states-sit";
+          $(section).appendChild(b);
         }
         statesBuilt = true;
       }

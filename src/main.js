@@ -132,7 +132,19 @@ async function walkBounds() {
   return { min: a.x / a.scale - PAD - slack, max: (a.x + a.w) / a.scale - PAD - 240 + slack };
 }
 
-async function startWalk() {
+// how she walks depends on her mood: proud (tail up, springy) when she's full
+// of energy and content
+const WALKS = {
+  walk: { speed: 1 },
+  "walk-proud": { speed: 1.15 },
+};
+function chooseWalk() {
+  const { energy, affection } = mood;
+  if (energy > 0.7 && Math.random() < (affection > 0.5 ? 0.5 : 0.2)) return "walk-proud";
+  return "walk";
+}
+
+async function startWalk(style) {
   if (walk || walkStarting) return;
   walkStarting = true;
   try {
@@ -148,10 +160,11 @@ async function startWalk() {
     if (dist < 30) return;
     leaveMarks();
     const now = performance.now();
-    walk = { dir, x, y: mover.y, toX: x + dir * dist, speed: 28 + 18 * mood.energy, t0: now, last: now };
+    const kind = WALKS[style] ? style : chooseWalk();
+    walk = { dir, x, y: mover.y, toX: x + dir * dist, speed: (28 + 18 * mood.energy) * WALKS[kind].speed, t0: now, last: now };
     cat.setPace(0);
     cat.setFacing(dir);
-    feel("walk", 1e9);
+    feel(kind, 1e9);
     requestAnimationFrame(walkStep);
   } finally {
     walkStarting = false;
@@ -217,7 +230,8 @@ function fallAsleep() {
   setTimeout(() => {
     if (held || !lying()) return;
     sleeping = true;
-    cat.setState("sleep");
+    // curled up with the tail around her, or all stretched out with it flat
+    cat.setState(Math.random() < 0.5 ? "sleep" : "sleep-flat");
   }, 2500);
 }
 
@@ -500,9 +514,10 @@ function devCommand(cmd) {
   const hold = () => { stopWalk(); brainPaused = true; lockedUntil = 0; };
   switch (kind) {
     case "state":
+      // a walking state sends her on a real walk (even when roaming is off)
+      if (arg.startsWith("walk")) return devCommand(`walk:${arg}`);
       hold();
-      sleeping = arg === "sleep";
-      if (arg === "walk") cat.setPace(40); // walk on the spot
+      sleeping = arg.startsWith("sleep");
       cat.setState(arg);
       break;
     case "sleep":
@@ -531,11 +546,12 @@ function devCommand(cmd) {
       brainPaused = !brainPaused;
       if (brainPaused) stopWalk();
       break;
-    case "walk": // dev panel: go for a stroll now (even when roaming is off)
+    case "walk": // go for a stroll now in this style (even when roaming is off)
+      stopWalk();
       brainPaused = false;
       lockedUntil = 0;
-      if (sleeping || lying()) { sleeping = false; feel("sit", 1200); setTimeout(startWalk, 1100); }
-      else startWalk();
+      if (sleeping || lying()) { sleeping = false; feel("sit", 1200); setTimeout(() => startWalk(arg), 1100); }
+      else startWalk(arg);
       break;
     case "resume":
       brainPaused = false;
