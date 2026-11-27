@@ -1,0 +1,56 @@
+<!doctype html>
+<!-- Dev-only: the real app page (cat.js + main.js) with a hand-driven frame clock,
+     so animations can be checked even in a background tab.
+     __step(ms) advances time, __drag(selector, dx, dy) fakes a pointer drag on a part
+     of the cat (a red dot marks the hand), __release() lets go. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Gadse – harness</title>
+    <link rel="stylesheet" href="../src/styles.css" />
+    <style>html, body { background: #cfd6dd; } #stage { left: 200px; top: 60px; } #dot { position: fixed; width: 8px; height: 8px; margin: -4px; border-radius: 50%; background: red; z-index: 9; pointer-events: none; }</style>
+    <script>
+      window.__q = [];
+      window.__now = performance.now();
+      window.requestAnimationFrame = (cb) => __q.push(cb);
+      window.__step = (ms) => {
+        for (let i = 0; i < ms / 16; i++) {
+          __now += 16;
+          const q = __q;
+          __q = [];
+          q.forEach((f) => f(__now));
+        }
+      };
+    </script>
+  </head>
+  <body>
+    <div id="stage"><div id="fx"></div></div>
+    <div id="dot"></div>
+    <script src="../src/cat.js"></script>
+    <script src="../src/main.js"></script>
+    <script>
+      __step(200);
+      const dot = document.getElementById("dot");
+      const opts = (X, Y) => ({ bubbles: true, clientX: X, clientY: Y, screenX: X, screenY: Y, button: 0, buttons: 1, pointerId: 1 });
+      window.__drag = async (sel, dx, dy, fx = 0.5, fy = 0.5) => {
+        const svg = GadseDebug.cat.el;
+        const el = svg.querySelector(sel);
+        const r = el.getBoundingClientRect();
+        const x = r.x + r.width * fx, y = r.y + r.height * fy;
+        try { el.dispatchEvent(new PointerEvent("pointerdown", opts(x, y))); } catch {}
+        svg.dispatchEvent(new PointerEvent("pointermove", opts(x + 6, y)));
+        await new Promise((r) => setTimeout(r, 50));
+        for (let i = 1; i <= 10; i++) {
+          const X = x + 6 + (dx * i) / 10, Y = y + (dy * i) / 10;
+          svg.dispatchEvent(new PointerEvent("pointermove", opts(X, Y)));
+          dot.style.left = X + "px";
+          dot.style.top = Y + "px";
+          __step(30);
+        }
+        await new Promise((r) => setTimeout(r, 50));
+        return { x, y };
+      };
+      window.__release = () => GadseDebug.cat.el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1 }));
+    </script>
+  </body>
+</html>

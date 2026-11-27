@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Gadse – lying vs reference</title>
+    <link rel="stylesheet" href="../src/styles.css" />
+    <style>
+      html, body { overflow: auto; background: #e9e6e1; font: 14px system-ui, sans-serif; }
+      body { padding: 16px; display: flex; gap: 16px; }
+      .box { position: relative; flex: none; width: 480px; height: 512px; background: #f3f1ed; overflow: hidden; }
+      .box img { position: absolute; left: var(--ix); top: var(--iy); width: var(--iw); opacity: var(--io, 1); }
+      .box .art { position: absolute; inset: 0; opacity: var(--co, 1); }
+    </style>
+  </head>
+  <body>
+    <!-- reference cat body spans x 95..535, bottom y 500 of 642px image; matched to viewBox x 15..226, bottom 231 (+16 scene) -->
+    <div class="box" style="--io: 1; --co: 0.55"><img src="reference/lying.png" /><div class="art"></div></div>
+    <div class="box" style="--io: 0"><img src="reference/lying.png" /><div class="art"></div></div>
+    <script src="../src/cat.js"></script>
+    <script>
+      // viewBox 240 units -> 480px (2px per unit). image scale 0.48 units/px -> 0.96 css px per image px
+      const s = 0.96, iw = 642 * s, ix = (15 - 95 * 0.48) * 2, iy = (247 - 500 * 0.48) * 2;
+      document.querySelectorAll(".box").forEach((b) => {
+        b.style.setProperty("--iw", iw + "px");
+        b.style.setProperty("--ix", ix + "px");
+        b.style.setProperty("--iy", iy + "px");
+        const c = GadseRig.create(b.querySelector(".art"), { state: "lie" });
+        c.setState("lie", { saccade: 0, drift: 0, tailAmp: 0, blinkEvery: 999 });
+      });
+    </script>
+  </body>
+</html>

@@ -23,7 +23,11 @@ body {
 /* only painted parts of the cat take the mouse; the empty svg box doesn't */
 .cat { width: 100%; height: 100%; display: block; overflow: visible; pointer-events: none; }
 .cat .rig, .cat .rig * { pointer-events: visiblePainted; cursor: grab; }
-.cat.held .rig, .cat.held .rig * { cursor: grabbing; }
+/* the tail and the ears are just decoration: no clicks, no hover, no grabbing */
+.cat .rig .tail, .cat .rig .tail-tip, .cat .rig .ear, .cat .rig .ear * { pointer-events: none; }
+/* while dragging the pointer is captured by the svg, so the cursor comes from
+   it (and the page), not from the painted part under the pointer */
+.cat.held, .cat.held .rig, .cat.held .rig *, html.dragging, html.dragging * { cursor: grabbing !important; }
 
 /* silhouette */
 .cat .sil { fill: var(--ink); }
@@ -32,18 +36,24 @@ body {
 
 /* face: chalky two-tone rings, black inside (they poke out of the head) */
 .cat .ring-outer { fill: var(--ink); stroke: #ebe8e2; stroke-width: 5.6; }
+/* the lying head is drawn 1.4x larger, so its lines are thinner to match */
+.cat .rig-loaf .ring-outer { stroke-width: 2; }
+.cat .rig-loaf .line { stroke-width: 3.6; }
+.cat .rig-loaf .ticks path, .cat .rig-loaf .spark path { stroke-width: 2; }
 .cat .ring-inner { display: none; }
 .cat .lid { fill: var(--ink); }
 .cat .line { fill: none; stroke: #e6e3dd; stroke-width: 5; stroke-linecap: round; }
-.cat .ticks path, .cat .spark path, .cat .brow { fill: none; stroke: var(--chalk); stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
-.cat .blush path { stroke: var(--pink); stroke-width: 2.8; stroke-linecap: round; }
+.cat .ticks path, .cat .spark path { fill: none; stroke: var(--chalk); stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+/* optional vampire fangs (dev panel toggle) */
+.cat .fangs { fill: #fbf8f2; }
 
 
 /* hearts */
 #fx { position: absolute; inset: 0; pointer-events: none; overflow: visible; z-index: 2; }
-.heart { position: absolute; width: 16px; height: 14px; animation: floatup 1.7s ease-out forwards; }
+/* white hearts; the faint shadow keeps them readable on light wallpapers */
+.heart { position: absolute; width: 16px; height: 14px; animation: floatup 1.7s ease-out forwards; filter: drop-shadow(0 0 1.2px rgba(0, 0, 0, 0.35)); }
 .heart svg { width: 100%; height: 100%; overflow: visible; }
-.heart path { fill: var(--pink); }
+.heart path { fill: #fbf8f2; }
 
 @keyframes floatup {
   0% { opacity: 0; transform: translateY(0) scale(0.5); }

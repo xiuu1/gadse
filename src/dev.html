@@ -29,8 +29,8 @@
     <h2>Stats</h2>
     <div class="box">
       <div class="row"><span class="k">Pose</span><span class="v" id="s-pose">–</span></div>
-      <div class="row"><span class="k">Emotion</span><span class="v" id="s-emotion">–</span></div>
-      <div class="row"><span class="k">State</span><span class="v" id="s-state">–</span></div>
+      <div class="row"><span class="k">State</span><span class="v" id="s-statename">–</span></div>
+      <div class="row"><span class="k">Status</span><span class="v" id="s-state">–</span></div>
       <div class="row"><span class="k">Next decision</span><span class="v" id="s-next">–</span></div>
       <div class="row"><span class="k">Energy</span><span class="v" id="s-energy">–</span><div class="bar"><i id="b-energy"></i></div></div>
       <div class="row"><span class="k">Affection</span><span class="v" id="s-affection">–</span><div class="bar"><i id="b-affection"></i></div></div>
@@ -52,16 +52,21 @@
       <div class="muted">Triggering anything below pauses the brain so the state stays put.</div>
     </div>
 
-    <h2>Emotion</h2>
-    <div class="box btns" id="emotions"></div>
+    <h2>Sitting states</h2>
+    <div class="box btns" id="states-sit"></div>
 
-    <h2>Pose &amp; actions</h2>
+    <h2>Lying states</h2>
+    <div class="box btns" id="states-lie"></div>
+
+    <h2>Actions</h2>
     <div class="box btns">
-      <button data-cmd="pose:sit">Sit</button>
-      <button data-cmd="pose:loaf">Lie down</button>
-      <button data-cmd="sleep">Sleep</button>
       <button data-cmd="wake">Wake up</button>
       <button data-cmd="pet">Pet</button>
+    </div>
+
+    <h2>Looks</h2>
+    <div class="box">
+      <label class="toggle">Vampire fangs <input type="checkbox" id="look-fangs" /></label>
     </div>
 
     <h2>Mood</h2>
@@ -83,20 +88,25 @@
       const $ = (id) => document.getElementById(id);
       const send = (cmd) => emit("dev", cmd);
 
-      // emotions
-      const EMOTIONS = ["neutral", "stare", "playful", "tired", "sad", "happy", "startled", "held", "sleep"];
-      for (const e of EMOTIONS) {
-        const b = document.createElement("button");
-        b.textContent = e;
-        b.dataset.cmd = `emotion:${e}`;
-        b.dataset.emotion = e;
-        $("emotions").appendChild(b);
+      // state buttons are built from the list the cat sends (first stats message)
+      let statesBuilt = false;
+      function buildStates(names) {
+        for (const n of names) {
+          const b = document.createElement("button");
+          b.textContent = n;
+          b.dataset.cmd = `state:${n}`;
+          b.dataset.state = n;
+          const lyingState = n.startsWith("lie") || n === "sleep";
+          $(lyingState ? "states-lie" : "states-sit").appendChild(b);
+        }
+        statesBuilt = true;
       }
       document.body.addEventListener("click", (e) => {
         const cmd = e.target.dataset && e.target.dataset.cmd;
         if (cmd) send(cmd);
       });
       $("pause").onclick = () => send("pause");
+      $("look-fangs").onchange = (e) => send(`fangs:${e.target.checked ? "on" : "off"}`);
       $("quit").onclick = () => invoke("quit");
 
       // settings
@@ -122,8 +132,9 @@
       // live stats from the cat window
       const fmt = (v) => (Math.abs(v) < 10 ? v.toFixed(2) : v.toFixed(0));
       listen("stats", ({ payload: s }) => {
+        if (!statesBuilt && s.states) buildStates(s.states);
         $("s-pose").textContent = s.pose;
-        $("s-emotion").textContent = s.emotion;
+        $("s-statename").textContent = s.state;
         $("s-state").textContent = [s.held && "held", s.sleeping && "sleeping", s.paused && "brain paused"].filter(Boolean).join(", ") || "awake";
         $("s-next").textContent = s.paused ? "paused" : `${Math.max(0, s.next).toFixed(1)} s`;
         for (const k of ["energy", "affection"]) {
@@ -132,7 +143,8 @@
           if (sliding !== k) $(`r-${k}`).value = Math.round(s[k] * 100);
         }
         $("pause").classList.toggle("on", s.paused);
-        document.querySelectorAll("[data-emotion]").forEach((b) => b.classList.toggle("on", b.dataset.emotion === s.emotion));
+        $("look-fangs").checked = !!s.fangs;
+        document.querySelectorAll("[data-state]").forEach((b) => b.classList.toggle("on", b.dataset.state === s.state));
         $("params").innerHTML = Object.entries(s.params)
           .map(([k, v]) => `<div class="row"><span class="k">${k}</span><span class="v">${fmt(v)}</span></div>`)
           .join("");

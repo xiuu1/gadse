@@ -19,33 +19,41 @@ const mood = { energy: 0.85, affection: 0.5 };
 
 let sleeping = false;
 let held = false;
-let emotionUntil = 0; // current emotion lasts until…
+let stateUntil = 0; // current state lasts until…
 let lockedUntil = 0; // an interaction owns the cat until…
 let wakeGraceUntil = 0; // don't get sleepy right after waking up
-let lastEmotion = "neutral";
+let lastState = "sit";
+const lying = () => cat.pose === "loaf";
 
+// switch to a state (see STATES in cat.js; it also brings the pose along)
 function feel(name, ms, overrides) {
-  cat.setEmotion(name, overrides);
-  lastEmotion = name;
-  emotionUntil = Date.now() + ms;
+  cat.setState(name, overrides);
+  lastState = name;
+  stateUntil = Date.now() + ms;
 }
 
-// pick the next emotion; weights depend on mood and pose
-function chooseEmotion() {
+// pick the next state for the pose she's in; weights depend on mood
+function chooseState() {
   const { energy, affection } = mood;
-  const loaf = cat.pose === "loaf";
-  const w = {
-    neutral: 3,
-    stare: 1.6,
-    playful: energy > 0.55 ? (loaf ? 0.4 : 1) + affection * 2 : 0,
-    tired: energy < 0.5 ? 3 : 0.2,
-    sad: affection < 0.3 ? 3 : 0,
-  };
-  if (lastEmotion !== "neutral") w[lastEmotion] = 0; // no repeats (except calm)
+  const w = lying()
+    ? {
+        lie: 3,
+        "lie-content": affection > 0.5 ? 2 : 0.6,
+        "lie-watch": energy > 0.5 ? 1.5 : 0.4,
+        "lie-tired": energy < 0.5 ? 2.5 : 0.2,
+      }
+    : {
+        sit: 3,
+        "sit-stare": 1.6,
+        "sit-playful": energy > 0.55 ? 1 + affection * 2 : 0,
+        "sit-tired": energy < 0.5 ? 3 : 0.2,
+        "sit-sad": affection < 0.3 ? 3 : 0,
+      };
+  if (lastState !== "sit" && lastState !== "lie") w[lastState] = 0; // no repeats (except calm)
   const total = Object.values(w).reduce((a, b) => a + b, 0);
   let r = Math.random() * total;
   for (const [name, weight] of Object.entries(w)) if ((r -= weight) < 0) return name;
-  return "neutral";
+  return lying() ? "lie" : "sit";
 }
 
 function brainTick() {
@@ -59,30 +67,25 @@ function brainTick() {
     if (mood.energy >= 1) wakeUp(false);
     return;
   }
-  if (now < emotionUntil) return;
+  if (now < stateUntil) return;
 
   const sleepy = now > wakeGraceUntil;
-  if (cat.pose === "loaf" && mood.energy < 0.28 && sleepy) return fallAsleep();
-  if (cat.pose === "sit" && mood.energy < 0.42 && sleepy && Math.random() < 0.5) {
-    cat.setPose("loaf");
-    return feel("tired", rand(6000, 10000));
-  }
-  if (cat.pose === "loaf" && mood.energy > 0.65 && Math.random() < 0.3) {
-    cat.setPose("sit");
-    return feel("neutral", rand(3000, 6000));
-  }
+  if (lying() && mood.energy < 0.28 && sleepy) return fallAsleep();
+  if (!lying() && mood.energy < 0.42 && sleepy && Math.random() < 0.5) return feel("lie-tired", rand(6000, 10000));
+  if (lying() && mood.energy > 0.65 && Math.random() < 0.3) return feel("sit", rand(3000, 6000));
 
-  const next = chooseEmotion();
-  feel(next, next === "neutral" ? rand(4000, 9000) : rand(6000, 14000));
+  const next = chooseState();
+  const calm = next === "sit" || next === "lie";
+  feel(next, calm ? rand(4000, 9000) : rand(6000, 14000));
 }
 
 function fallAsleep() {
-  feel("tired", 2500);
+  feel("lie-tired", 2500);
   lockedUntil = Date.now() + 2500;
   setTimeout(() => {
-    if (held || cat.pose !== "loaf") return;
+    if (held || !lying()) return;
     sleeping = true;
-    cat.setEmotion("sleep");
+    cat.setState("sleep");
   }, 2500);
 }
 
@@ -90,19 +93,13 @@ function wakeUp(startled) {
   sleeping = false;
   wakeGraceUntil = Date.now() + 90_000;
   if (startled) {
-    feel("startled", 900);
+    feel("lie-startled", 900);
     lockedUntil = Date.now() + 900;
-    setTimeout(() => {
-      cat.setPose("sit");
-      feel("neutral", 4000);
-    }, 650);
+    setTimeout(() => feel("sit", 4000), 650);
   } else {
-    feel("tired", 2500);
+    feel("lie-tired", 2500);
     lockedUntil = Date.now() + 2500;
-    setTimeout(() => {
-      cat.setPose("sit");
-      feel("neutral", 4000);
-    }, 2200);
+    setTimeout(() => feel("sit", 4000), 2200);
   }
 }
 
@@ -111,7 +108,7 @@ function wakeUp(startled) {
 // ---------------------------------------------------------------------------
 function spawnHeart() {
   const a = cat.anchor();
-  const k = window.innerWidth / 240; // viewBox → CSS px
+  const k = stage.clientWidth / 240; // viewBox → CSS px (the window itself is padded)
   const h = document.createElement("div");
   h.className = "heart";
   h.innerHTML = `<svg viewBox="0 0 20 18"><path d="M10 16 C 3 11, 0 7, 2.5 3.5 C 5 0.5, 8.5 1.5, 10 4.5 C 11.5 1.5, 15 0.5, 17.5 3.5 C 20 7, 17 11, 10 16 Z"/></svg>`;
@@ -129,7 +126,7 @@ function pet(clientX) {
 
   // lean into the hand: tilt toward the side that was clicked
   const side = clientX < window.innerWidth / 2 ? -1 : 1;
-  feel("happy", 1900, { tilt: 10 * side });
+  feel(lying() ? "lie-petted" : "sit-petted", 1900, { tilt: 10 * side });
   lockedUntil = Date.now() + 1900;
   cat.bump(0.6);
   const n = Math.random() < 0.5 ? 1 : 2;
@@ -141,26 +138,34 @@ function pet(clientX) {
 // ---------------------------------------------------------------------------
 let press = null;
 let wasSleeping = false;
+let grabbedBy = "head";
+
+// how she feels about it depends on where she was grabbed
+const HELD_FACE = {
+  head: {},
+  body: { spark: 0, eye: 1.06, earL: 4, earR: 4 }, // "huh, okay"
+};
 
 function startHeld() {
   held = true;
   wasSleeping = sleeping;
   sleeping = false;
   svg.classList.add("held");
-  cat.setPose("sit");
-  cat.setEmotion("held");
-  cat.setHeld(true);
+  document.documentElement.classList.add("dragging");
+  cat.setHeld(true); // first, so getting up from lying is quick
+  cat.setState("held", HELD_FACE[grabbedBy] || {});
 }
 
 function endHeld() {
   held = false;
   svg.classList.remove("held");
+  document.documentElement.classList.remove("dragging");
   cat.setVelocity(0, 0);
   cat.setHeld(false);
   if (wasSleeping) wakeGraceUntil = Date.now() + 90_000;
-  feel("startled", 700);
+  feel("sit-startled", 700);
   lockedUntil = Date.now() + 700;
-  setTimeout(() => feel("neutral", 4000), 700);
+  setTimeout(() => feel("sit", 4000), 700);
 }
 
 // ---------------------------------------------------------------------------
@@ -293,6 +298,10 @@ let drag = null; // { sx, sy, wx, wy, ready }
 svg.addEventListener("pointerdown", (e) => {
   if (e.button !== 0) return;
   press = { x: e.screenX, y: e.screenY };
+  // the pointer gets captured by the svg below, which would show the default
+  // cursor: switch to the grabbing hand right away
+  document.documentElement.classList.add("dragging");
+  grabbedBy = cat.grab(e.clientX, e.clientY, e.target);
   svg.setPointerCapture(e.pointerId); // keep receiving moves outside the window
   mover.begin();
 });
@@ -339,6 +348,7 @@ async function release(e) {
     pet(e.clientX);
   }
   press = null;
+  if (!held) document.documentElement.classList.remove("dragging");
 }
 svg.addEventListener("pointerup", release);
 svg.addEventListener("lostpointercapture", release);
@@ -362,22 +372,15 @@ function devCommand(cmd) {
   const [kind, arg] = cmd.split(":");
   const hold = () => { brainPaused = true; lockedUntil = 0; };
   switch (kind) {
-    case "emotion":
+    case "state":
       hold();
-      sleeping = false;
-      cat.setEmotion(arg);
-      break;
-    case "pose":
-      hold();
-      sleeping = false;
-      cat.setPose(arg);
-      cat.setEmotion("neutral");
+      sleeping = arg === "sleep";
+      cat.setState(arg);
       break;
     case "sleep":
       hold();
-      cat.setPose("loaf");
       sleeping = true;
-      cat.setEmotion("sleep");
+      cat.setState("sleep");
       break;
     case "wake":
       brainPaused = false;
@@ -386,6 +389,9 @@ function devCommand(cmd) {
     case "pet":
       brainPaused = false;
       pet(window.innerWidth * (Math.random() < 0.5 ? 0.3 : 0.7));
+      break;
+    case "fangs":
+      cat.setFangs(arg === "on");
       break;
     case "energy":
       mood.energy = clamp01(Number(arg));
@@ -398,7 +404,7 @@ function devCommand(cmd) {
       break;
     case "resume":
       brainPaused = false;
-      emotionUntil = 0;
+      stateUntil = 0;
       break;
     case "home":
       goHome();
@@ -411,11 +417,13 @@ function startStats() {
   setInterval(() => {
     TAURI.event.emit("stats", {
       pose: cat.pose,
-      emotion: cat.emotion,
+      state: cat.state,
+      states: Object.keys(GadseRig.STATES),
       sleeping,
       held,
       paused: brainPaused,
-      next: (Math.max(emotionUntil, lockedUntil) - Date.now()) / 1000,
+      fangs: cat.fangs,
+      next: (Math.max(stateUntil, lockedUntil) - Date.now()) / 1000,
       energy: mood.energy,
       affection: mood.affection,
       params: cat.params(),
@@ -459,9 +467,9 @@ async function goHome() {
     if (await TAURI.core.invoke("is_dev")) startStats();
     setInterval(() => { if (!drag) refreshWindowInfo(); }, 2000);
   }
-  feel("neutral", 3000);
+  feel("sit", 3000);
   setInterval(brainTick, 1000);
 })();
 
-// handy for previewing: GadseDebug.cat.setEmotion("sad"), GadseDebug.mood.energy = 0.2
+// handy for previewing: GadseDebug.cat.setState("lie-watch"), GadseDebug.mood.energy = 0.2
 window.GadseDebug = { mood, cat, dev: devCommand, get sleeping() { return sleeping; } };

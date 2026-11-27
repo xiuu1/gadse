@@ -1,28 +1,31 @@
 // Gadse – the rigged cat.
 //
 // The cat is a small puppet: body, head, ears, eyes and a procedural tail are
-// separate SVG parts drawn as one fuzzy black silhouette. Every emotion is a set
-// of target parameters (head tilt, ear angles, eye size/shape, lids, gaze, tail
-// curl/rhythm, breathing...). Each frame the current values ease toward the
-// targets, so the cat glides between moods instead of switching. Springs add
-// physics on top (dangling when picked up, tail lag, landing squash).
+// separate SVG parts drawn as one fuzzy black silhouette. Everything she can
+// look like is one list of STATES: each state names its pose (sitting or lying)
+// and its target parameters (head tilt, ear angles, eye size/shape, lids, gaze,
+// tail curl/rhythm, breathing...). Each frame the current values ease toward the
+// targets, so the cat glides between states instead of switching; a state with
+// another pose also plays the lie-down / get-up transition. Springs add physics
+// on top (dangling when picked up, tail lag, landing squash).
 //
-// API: const cat = GadseRig.create(container, { pose, emotion })
-//   cat.setPose("sit" | "loaf"), cat.setEmotion(name, overrides?)
+// API: const cat = GadseRig.create(container, { state })
+//   cat.setState(name, overrides?), cat.state, cat.pose
+//   cat.grab(clientX, clientY, target) before setHeld: where she's held
 //   cat.setHeld(bool), cat.setVelocity(vx, vy)   (px/s while held)
-//   cat.blink(), cat.twitchEar(), cat.bump(), cat.anchor()
+//   cat.blink(), cat.twitchEar(), cat.bump(), cat.anchor(), cat.setFangs(bool)
 (function () {
   const DEG = Math.PI / 180;
   let uid = 0;
 
   // ---------------------------------------------------------------------------
-  // Emotions: overrides on top of BASE. Values ease smoothly.
+  // States: a pose plus overrides on top of BASE. Values ease smoothly.
   // ---------------------------------------------------------------------------
   const BASE = {
     tilt: 0, // head tilt (deg)
     wiggle: 0, // playful head bobbing
     hx: 0, hy: 0, // head offset (px)
-    earL: 0, earR: 0, // ear angle (deg, + = outward/droopy, - = forward)
+    earL: 0, earR: 0, // ear angle (deg, + = outward/droopy/flat, - = up/forward)
     eye: 1, // eye size
     eyeY: 0, // eyes moved down (px)
     eyeGap: 0, // eyes moved apart (+) / together (-)
@@ -32,29 +35,42 @@
     lid: 0, // upper lid (0 open … 1 shut)
     slant: 0, // lid slant (deg, + = sad outer corners down)
     happy: 0, closed: 0, // ^ ^ and ︶ ︶ eye shapes
-    spark: 0, brow: 0, blush: 0, // little accents
+    spark: 0, // surprise marks
     purr: 0, // vibration
     tailCurl: 0, tailAmp: 4, tailSpeed: 1, tailBase: 0,
+    tailWrap: 0, // lying: 1 = tail wrapped around her along the floor
     breathe: 1, breatheSpeed: 1,
     drift: 1, // idle head drift
     blinkEvery: 4.5, // average seconds between blinks
     saccade: 1, // how much the eyes wander on their own
   };
 
-  const EMOTIONS = {
-    neutral: {},
-    stare: { eye: 0.64, eyeY: 7, eyeGap: -7, rough: 0.25, hy: 1, earL: 4, earR: 3, tailAmp: 0.4, tailSpeed: 0.25, drift: 0, blinkEvery: 20, saccade: 0, breathe: 0.6 },
-    playful: { eye: 1.1, rough: 1.3, earL: -9, earR: -8, wiggle: 1, brow: 1, tailAmp: 12, tailSpeed: 3.2, tailCurl: -2, blinkEvery: 3, saccade: 2.2 },
-    tired: { lid: 0.52, eyeY: 2, hy: 5, tilt: 4, earL: 18, earR: 13, tailAmp: 1.5, tailSpeed: 0.45, tailCurl: -4, breathe: 1.5, breatheSpeed: 0.6, drift: 0.5, blinkEvery: 2.6, saccade: 0.4 },
-    sad: { eye: 0.86, eyeY: 3, lid: 0.34, slant: 24, hy: 7, tilt: -6, turn: 0.15, lookY: 4, earL: 40, earR: 34, tailAmp: 1, tailSpeed: 0.35, tailCurl: -8, breatheSpeed: 0.7, drift: 0.35, blinkEvery: 5, saccade: 0.3 },
-    happy: { happy: 1, blush: 1, earL: 9, earR: 9, purr: 1, tailAmp: 7, tailSpeed: 2, tailCurl: 2, drift: 0.4, saccade: 0 },
-    startled: { eye: 1.2, rough: 0.6, spark: 1, earL: -10, earR: -10, tailAmp: 0, drift: 0, blinkEvery: 30, saccade: 0 },
-    held: { eye: 1.16, rough: 0.7, spark: 1, drift: 0, blinkEvery: 20, saccade: 0, tailAmp: 1.5, tailSpeed: 0.8, tailBase: -86, tailCurl: -9, earL: 10, earR: 10 },
-    sleep: { closed: 1, earL: 12, earR: 10, hy: 2, breathe: 2.2, breatheSpeed: 0.5, drift: 0.15, tailAmp: 0.6, tailSpeed: 0.25, tailBase: -110, tailCurl: -6.5, blinkEvery: 999, saccade: 0 },
+  const STATES = {
+    // --- sitting ---
+    sit: { pose: "sit" },
+    "sit-stare": { pose: "sit", eye: 0.64, eyeY: 7, eyeGap: -7, rough: 0.25, hy: 1, earL: 4, earR: 3, tailAmp: 0.4, tailSpeed: 0.25, drift: 0, blinkEvery: 20, saccade: 0, breathe: 0.6 },
+    "sit-playful": { pose: "sit", eye: 1.1, rough: 1.3, earL: -9, earR: -8, wiggle: 1, tailAmp: 12, tailSpeed: 3.2, tailCurl: -2, blinkEvery: 3, saccade: 2.2 },
+    "sit-tired": { pose: "sit", lid: 0.52, eyeY: 2, hy: 5, tilt: 4, earL: 18, earR: 13, tailAmp: 1.5, tailSpeed: 0.45, tailCurl: -4, breathe: 1.5, breatheSpeed: 0.6, drift: 0.5, blinkEvery: 2.6, saccade: 0.4 },
+    "sit-sad": { pose: "sit", eye: 0.86, eyeY: 3, lid: 0.34, slant: 24, hy: 7, tilt: -6, turn: 0.15, lookY: 4, earL: 40, earR: 34, tailAmp: 1, tailSpeed: 0.35, tailCurl: -8, breatheSpeed: 0.7, drift: 0.35, blinkEvery: 5, saccade: 0.3 },
+    "sit-petted": { pose: "sit", happy: 1, earL: 9, earR: 9, purr: 1, tailAmp: 7, tailSpeed: 2, tailCurl: 2, drift: 0.4, saccade: 0 },
+    "sit-startled": { pose: "sit", eye: 1.2, rough: 0.6, spark: 1, earL: -10, earR: -10, tailAmp: 0, drift: 0, blinkEvery: 30, saccade: 0 },
+    held: { pose: "sit", eye: 1.16, rough: 0.7, spark: 1, drift: 0, blinkEvery: 20, saccade: 0, tailAmp: 1.5, tailSpeed: 0.8, tailBase: -86, tailCurl: -9, earL: 10, earR: 10 },
+
+    // --- lying: made for the flat pose. The ear lies flat to the side most of
+    // the time (earR 0) and only perks up when something catches her
+    // attention; the eyes barely change size, the mood is in lids and tail.
+    lie: { pose: "loaf", tailAmp: 3, tailSpeed: 0.7, breathe: 1.3, breatheSpeed: 0.8, drift: 0.6, blinkEvery: 5, saccade: 0.7 },
+    "lie-content": { pose: "loaf", lid: 0.4, purr: 0.35, earR: 4, tailAmp: 2, tailSpeed: 0.5, breathe: 1.5, breatheSpeed: 0.7, drift: 0.4, blinkEvery: 3.5, saccade: 0.3 },
+    "lie-watch": { pose: "loaf", eye: 1.04, earR: -30, tailAmp: 6, tailSpeed: 1.8, tailCurl: 2, drift: 0.8, blinkEvery: 6, saccade: 1.6 },
+    "lie-tired": { pose: "loaf", lid: 0.55, eyeY: 1, earR: 6, tailAmp: 1.5, tailSpeed: 0.45, tailCurl: -3, breathe: 1.6, breatheSpeed: 0.6, drift: 0.3, blinkEvery: 2.6, saccade: 0.3 },
+    "lie-petted": { pose: "loaf", happy: 1, purr: 1, earR: 4, tailAmp: 4, tailSpeed: 1.2, drift: 0.3, saccade: 0 },
+    "lie-startled": { pose: "loaf", eye: 1.07, rough: 0.6, spark: 1, earR: -34, tailAmp: 0, drift: 0, blinkEvery: 30, saccade: 0 },
+    sleep: { pose: "loaf", closed: 1, earR: 8, breathe: 2.2, breatheSpeed: 0.5, drift: 0.15, tailAmp: 0.6, tailSpeed: 0.25, tailWrap: 1, blinkEvery: 999, saccade: 0 },
   };
 
+
   // parameters that should change quickly (rate per second; default 3.2)
-  const FAST = { happy: 16, closed: 9, spark: 14, brow: 10, eye: 7, blush: 8, lid: 6, purr: 10 };
+  const FAST = { happy: 16, closed: 9, spark: 14, eye: 7, lid: 6, purr: 10 };
 
   // ---------------------------------------------------------------------------
   // Pose geometry
@@ -69,12 +85,15 @@
       scruff: [0, 54],
       skull: "M-60 6 C -62 -24, -38 -42, -2 -42 C 34 -43, 60 -24, 58 4 C 57 30, 34 42, 0 42 C -34 42, -58 32, -60 6 Z",
       ears: [
-        { d: "M-55 -16 C -55 -40, -52 -58, -44 -77 C -35 -63, -27 -50, -19 -38 Z", pivot: [-40, -30] },
-        { d: "M54 -17 C 55 -41, 51 -57, 42 -75 C 34 -61, 26 -49, 18 -39 Z", pivot: [38, -31] },
+        // each ear has a root reaching deep into the skull, so turning it never
+        // opens a gap; earRange clamps how far it may turn
+        { d: "M-55 -16 C -55 -40, -52 -58, -44 -77 C -35 -63, -27 -50, -19 -38 L -24 -8 L -50 -2 Z", pivot: [-40, -28] },
+        { d: "M54 -17 C 55 -41, 51 -57, 42 -75 C 34 -61, 26 -49, 18 -39 L 23 -8 L 50 -2 Z", pivot: [38, -29] },
       ],
+      earRange: [-22, 42],
       eyes: [{ x: -36, y: 4, r: 19.5 }, { x: 38, y: 2, r: 21 }],
       ticks: [[-66, 20], [68, 17]],
-      brow: [-62, -18],
+      fangs: [1, 27, 1, 11], // x, y, scale, half the gap between the fangs
       body: "M-21 124 C -23 160, -30 196, -30 216 C -30 230, -16 231, 1 231 C 17 231, 30 229, 29 214 C 28 194, 22 160, 20 124 Z",
       bodyTop: 124,
       tail: { base: [-20, 222], angle: 182, curl: 11, n: 10, len: 9.5, width: 23, tip: 12.5 },
@@ -82,26 +101,42 @@
       tiltScale: 1, depth: 1,
       shadow: [120, 48],
     },
-    // One low mound: the face sits low at the front, a small ear notch,
-    // the tail rising straight out of the top.
+    // Two soft blobs: a big body dome and a smaller head blob in front of it,
+    // lower and overlapping. One ear on the head, the tail rising from the dome.
     loaf: {
       origin: [0, 0],
       pivotX: 120,
-      neck: [180, 205],
+      neck: [125, 199],
+      headScale: 1.4, // a big head: everything in the head group is drawn this much larger
       headCenter: [0, 0],
       scruff: [120, 140],
-      skull: null,
+      // a flat, wide oval resting on the floor
+      skull: "M-64 -2 C -64 -17, -35 -26, 2 -26 C 39 -26, 68 -17, 68 -2 C 68 14, 42 23, 2 23 C -38 23, -64 14, -64 -2 Z",
       ears: [
-        { d: "M14 -42 C 17 -50, 21 -56, 25 -61 C 29 -52, 32 -44, 34 -33 Z", pivot: [24, -42] },
+        // lies flat to the side, pointing out over the head's top-right corner
+        // (as in the reference); perks up when she's alert. Its root reaches
+        // deep into the head.
+        { d: "M38 -17 C 50 -22, 62 -25, 76 -25 C 73 -18, 70 -12, 65 -6 L 50 0 L 36 -6 Z", pivot: [54, -12] },
       ],
-      eyes: [{ x: -20, y: 2, r: 13 }, { x: 16, y: 1, r: 14 }],
-      ticks: [[-44, 14], [44, 2]],
-      brow: [-38, -12],
-      body: "M30 231 C 14 231, 10 214, 22 200 C 34 184, 52 160, 78 142 C 96 130, 120 126, 142 132 C 166 138, 190 150, 206 164 C 222 178, 228 204, 222 222 C 219 229, 212 231, 204 231 Z",
-      bodyTop: 130,
-      tail: { base: [104, 134], angle: 254, curl: 4.2, n: 8, len: 9.5, width: 23, tip: 12.5 },
-      hearts: [176, 130],
-      tiltScale: 0.25, depth: 0.6,
+      earRange: [-36, 14],
+      // flattened cat, so the eyes sit wide apart; slightly tall ovals, thinner rings
+      // thin, slightly tall ovals sitting low on the face, wide apart
+      eyes: [{ x: -20, y: 2, r: 10.5 }, { x: 30, y: 1, r: 11 }],
+      eyeAspect: 1.15,
+      ticks: [[-46, 9], [59, 4]],
+      fangs: [5, 15.5, 0.95, 9.5], // x, y, scale, half the gap between the fangs
+      // round dome, its underside bulging down too
+      body: "M14 186 C 16 166, 38 144, 64 134 C 82 127, 96 124, 110 124 C 136 124, 160 137, 173 155 C 184 170, 187 188, 180 201 C 170 216, 140 222, 104 222 C 66 222, 30 214, 19 204 C 13 198, 12 192, 14 186 Z",
+      bodyTop: 126,
+      // lying: an S-curve with a hooked tip (curl changes along the tail);
+      // asleep (tailWrap): from the rear, along the floor in front of her
+      tail: {
+        base: [102, 130], angle: 256, curl: 13, curl2: -12, n: 11, len: 9.4, width: 26, tip: 13.5,
+        // asleep: curls around her rear, then tucks forward along the floor
+        wrap: { base: [36, 170], angle: 200, curl: -21.6, curl2: -1.5, width: 18, tip: 9.5 },
+      },
+      hearts: [180, 150],
+      tiltScale: 0.25, depth: 0.35,
       shadow: [120, 100],
     },
   };
@@ -119,6 +154,10 @@
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const rand = (a, b) => a + Math.random() * (b - a);
   const f2 = (v) => v.toFixed(2);
+  const smooth = (a, b, v) => {
+    const x = clamp((v - a) / (b - a), 0, 1);
+    return x * x * (3 - 2 * x);
+  };
   function spring(s, target, k, d, dt) {
     const a = k * (target - s.x) - d * s.v;
     s.v += a * dt;
@@ -162,6 +201,58 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Fangs: two tiny white vampire fangs below the face, no mouth. Off by
+  // default, switched on from the dev panel (cat.setFangs).
+  // ---------------------------------------------------------------------------
+  function fangsPath(gap) {
+    let d = "";
+    for (const side of [-1, 1]) {
+      const x0 = side * gap;
+      d += `M${x0 - 2.3} 0 L${x0 + 2.3} 0 L${x0 + side * 0.4} 6.2 Z `;
+    }
+    return d;
+  }
+
+  const lerp = (a, b, k) => a + (b - a) * k;
+
+  // ---------------------------------------------------------------------------
+  // Pose transitions. Lying down: she sinks into herself and pours out into the
+  // puddle. Getting up: the puddle gathers itself and she pops up. Both
+  // silhouettes are drawn through a the sitting cat into a puddle, getting
+  // up gathers the puddle back into a cat. Both silhouettes are drawn through a
+  // goo filter (blur + alpha threshold) at the same time, so they merge into one
+  // soft blob instead of cross-fading. p = progress 0..1.
+  // ---------------------------------------------------------------------------
+  function transDur(to, fast) {
+    return fast ? 0.35 : to === "loaf" ? 0.95 : 0.8;
+  }
+
+  function transState(tr, p) {
+    const dur = tr.dur;
+    const g = Math.sin(Math.PI * clamp((p - 0.06) / 0.84, 0, 1));
+    const out = { g };
+    if (tr.to === "loaf") {
+      // sink: she sags down into herself...
+      const k = smooth(0, 0.5, p);
+      out[tr.from] = { sx: 1 + 0.3 * k, sy: 1 - 0.55 * k, op: 1 - smooth(0.22, 0.48, p) };
+      // ...and pours out sideways into the puddle, spreading a touch too far
+      const q = clamp(((p - 0.2) * dur) / 0.7, 0, 1);
+      const e = 1 + 2.4 * (q - 1) ** 3 + 1.4 * (q - 1) ** 2; // ease-out-back
+      out[tr.to] = { sx: 0.62 + 0.38 * e, sy: 0.82 + 0.18 * e, op: smooth(0.2, 0.45, p) };
+    } else {
+      // gather: the puddle pulls itself together...
+      const k = smooth(0, 0.4, p);
+      out[tr.from] = { sx: 1 - 0.3 * k, sy: 1 + 0.15 * k, op: 1 - smooth(0.22, 0.5, p) };
+      // ...and pops up into a sitting cat with a little overshoot
+      const u = Math.max(0, p - 0.2) * dur;
+      const w = Math.exp(-6 * u) * Math.cos(11 * u);
+      const sy = 1 - 0.5 * w;
+      out[tr.to] = { sx: 1 / Math.sqrt(Math.max(0.4, sy)), sy, op: smooth(0.2, 0.45, p) };
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------
   // building
   // ---------------------------------------------------------------------------
   function buildDefs(svg, id) {
@@ -177,6 +268,10 @@
         <feTurbulence class="boil" type="fractalNoise" baseFrequency="0.7" numOctaves="2" seed="2" result="n" />
         <feDisplacementMap in="SourceGraphic" in2="n" scale="3" xChannelSelector="R" yChannelSelector="G" result="d" />
         <feGaussianBlur in="d" stdDeviation="0.45" />
+      </filter>
+      <filter id="goo${id}" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB" x="-60" y="-60" width="360" height="380">
+        <feGaussianBlur class="goo-blur" in="SourceGraphic" stdDeviation="0" />
+        <feColorMatrix class="goo-alpha" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0" />
       </filter>
       <filter id="soft${id}" x="-30%" y="-300%" width="160%" height="700%">
         <feGaussianBlur stdDeviation="3.5" />
@@ -219,7 +314,7 @@
     const headSil = el("g", { class: "sil", filter: `url(#fur${id})` }, head);
     const earGroup = el("g", {}, headSil);
     const ears = P.ears.map((ear) => {
-      const g = el("g", {}, earGroup);
+      const g = el("g", { class: "ear" }, earGroup);
       el("path", { d: ear.d }, g);
       return { g, pivot: ear.pivot };
     });
@@ -233,15 +328,11 @@
     ticks.innerHTML = `
       <path d="M${tl[0]} ${tl[1]} l-9 -1" /><path d="M${tl[0] + 1} ${tl[1] + 6} l-9 2" />
       <path d="M${tr[0]} ${tr[1]} l9 -2" /><path d="M${tr[0] - 1} ${tr[1] + 6} l9 1" />`;
-    const brow = el("path", { class: "brow", d: `M${P.brow[0]} ${P.brow[1]} l-8 6 l8 6` }, face);
-    const blush = el("g", { class: "blush" }, face);
-    const [e0, e1] = P.eyes;
-    blush.innerHTML = `
-      <path d="M${e0.x - 6} ${e0.y + e0.r + 9} l3 -5" /><path d="M${e0.x} ${e0.y + e0.r + 9} l3 -5" />
-      <path d="M${e1.x - 4} ${e1.y + e1.r + 9} l3 -5" /><path d="M${e1.x + 2} ${e1.y + e1.r + 9} l3 -5" />`;
+    const fangs = el("path", { class: "fangs", d: fangsPath(P.fangs[3]) }, face);
 
-    return { P, root, dangle, tail, tailTip, body, head, earGroup, ears, face, eyes, ticks, brow, blush };
+    return { P, root, dangle, tail, tailTip, body, head, earGroup, ears, face, eyes, ticks, fangs };
   }
+
 
   // ---------------------------------------------------------------------------
   // create
@@ -255,10 +346,14 @@
     const rigs = { sit: buildRig(scene, defs, "sit", id), loaf: buildRig(scene, defs, "loaf", id) };
 
     // ---- state ----
-    let pose = opts.pose || "sit";
-    let shown = pose; // the rig currently drawn (swaps at the bottom of a squash)
-    let swapAt = -1;
-    let emotionName = "neutral";
+    let stateName = STATES[opts.state] ? opts.state : "sit";
+    let pose = STATES[stateName].pose;
+    let shown = pose; // the rig currently drawn (the "from" rig during a transition)
+    let trans = null; // pose transition { from, to, t0, dur }
+    let fangsOn = false, fangs = 0; // dev toggle, eased 0..1
+    const frozen = {}; // design-sheet freeze frames, see freeze()
+    const gooBlur = defs.querySelector(".goo-blur");
+    const gooAlpha = defs.querySelector(".goo-alpha");
     const target = { ...BASE };
     const cur = { ...BASE };
     let t = 0, last = performance.now();
@@ -269,19 +364,25 @@
     let earTwitch = 0, nextTwitch = rand(4, 10);
     let held = false;
     const vel = { x: 0, y: 0 };
+    // where she was grabbed (scene coords) and by what: "head" | "body"
+    let grip = { part: "head", x: 120, y: 54, from: "sit" };
+    let anchorNow = [120, 54]; // the sit rig's point that should hang under the hand
     const sp = {
       swing: { x: 0, v: 0 },
       tailSwing: { x: 0, v: 0 },
       stretch: { x: 1, v: 0 },
       squash: { x: 1, v: 0 },
       earFlop: { x: 0, v: 0 },
+      offX: { x: 0, v: 0 }, // moves the grabbed point under the hand
+      offY: { x: 0, v: 0 },
+      sag: { x: 0, v: 0 }, // 1 = held around the belly like a sack
     };
 
-    function setEmotion(name, overrides = {}) {
-      emotionName = name;
-      Object.assign(target, BASE, EMOTIONS[name] || {}, overrides);
+    function setTargets(name, overrides) {
+      const { pose: _p, ...params } = STATES[name];
+      Object.assign(target, BASE, params, overrides);
     }
-    setEmotion(opts.emotion || "neutral");
+    setTargets(stateName, {});
     Object.assign(cur, target);
 
     // ---- per-frame ----
@@ -333,50 +434,97 @@
       }
       earTwitch *= Math.exp(-dt * 7);
 
-      // physics
+      // physics. How she hangs depends on where she was grabbed:
+      //   head: dangles from the scruff, body stretches down
+      //   body (or tail): a heavy sack, swings little, head and bum droop
       const vx = held ? vel.x : 0, vy = held ? vel.y : 0;
-      spring(sp.swing, held ? clamp(-vx * 0.04, -30, 30) : 0, 38, 5.5, dt);
+      const part = held ? grip.part : null;
+      if (part === "body") spring(sp.swing, clamp(-vx * 0.022, -15, 15), 26, 6.5, dt);
+      else spring(sp.swing, held ? clamp(-vx * 0.04, -30, 30) : 0, 38, 5.5, dt);
       spring(sp.tailSwing, -sp.swing.x * 1.6 + (held ? 6 : 0), 16, 2.6, dt);
-      spring(sp.stretch, held ? 1.14 : 1, 55, 8, dt);
+      spring(sp.stretch, part === "head" ? 1.14 : part === "body" ? 1.05 : 1, 55, 8, dt);
       spring(sp.squash, 1, 140, 9, dt);
       spring(sp.earFlop, held ? clamp(vy * 0.035, -25, 30) + 8 : 0, 30, 4, dt);
+      spring(sp.sag, part === "body" ? 1 : 0, 40, 9, dt);
+      // (the window has room for ~100 units around the cat)
+      const ofx = held ? clamp(grip.x - anchorNow[0], -100, 100) : 0;
+      const ofy = held ? clamp(grip.y - anchorNow[1], -100, 100) : 0;
+      spring(sp.offX, ofx, held ? 90 : 60, held ? 17 : 11, dt);
+      spring(sp.offY, ofy, held ? 90 : 60, held ? 17 : 11, dt);
 
-      // pose swap happens while squashed, so it never looks like a cut
-      if (swapAt >= 0 && t >= swapAt) {
-        shown = pose;
-        swapAt = -1;
-        sp.squash.x = 0.8;
-        sp.squash.v = 0;
+      // pose transition
+      let tp = null;
+      if (trans) {
+        const p = frozen.trans != null ? frozen.trans : (t - trans.t0) / trans.dur;
+        if (p >= 1) {
+          shown = trans.to;
+          trans = null;
+        } else tp = transState(trans, p);
       }
+      if (tp) {
+        gooBlur.setAttribute("stdDeviation", f2(4 * tp.g));
+        // pull colour toward ink (hides premultiply artefacts where the two
+        // half-transparent silhouettes overlap) and sharpen alpha into one blob
+        const g = tp.g, c = f2(1 - g), ink = (0.086 * g).toFixed(4);
+        gooAlpha.setAttribute(
+          "values",
+          `${c} 0 0 0 ${ink}  0 ${c} 0 0 ${ink}  0 0 ${c} 0 ${ink}  0 0 0 ${f2(1 + 17 * g)} ${f2(-7 * g)}`,
+        );
+        scene.setAttribute("filter", `url(#goo${id})`);
+      } else scene.removeAttribute("filter");
+
+      fangs += ((fangsOn ? 1 : 0) - fangs) * (1 - Math.exp(-dt * 6));
 
       for (const name of ["sit", "loaf"]) {
         const R = rigs[name];
-        const visible = name === shown;
+        const ts = tp && tp[name];
+        const visible = ts ? ts.op > 0.001 : name === shown;
         R.root.style.display = visible ? "" : "none";
-        if (visible) apply(R, name, blink);
+        R.root.style.opacity = ts ? ts.op.toFixed(3) : "";
+        R.face.style.opacity = tp ? (1 - smooth(0.04, 0.35, tp.g)).toFixed(3) : "";
+        if (visible) apply(R, name, blink, ts || { sx: 1, sy: 1 });
       }
       requestAnimationFrame(frame);
     }
 
-    function apply(R, name, blink) {
+    // tail chain points for a pose (scene coords, before any dangle transform)
+    function tailChain(P, stretch) {
+      const [ox, oy] = P.origin;
+      const T = P.tail, W = T.wrap;
+      const k = W ? clamp(cur.tailWrap, 0, 1) : 0; // 1 = wrapped around her
+      const baseY = P.bodyTop + (T.base[1] - P.bodyTop) * stretch;
+      let x = ox + (W ? lerp(T.base[0], W.base[0], k) : T.base[0]);
+      let y = oy + (W ? lerp(baseY, W.base[1], k) : baseY);
+      let a = (W ? lerp(T.angle + cur.tailBase, W.angle, k) : T.angle + cur.tailBase) * DEG;
+      const pts = [[x, y]];
+      for (let i = 1; i <= T.n; i++) {
+        const f = i / T.n;
+        const wave = cur.tailAmp * f * Math.sin(tailPhase - i * 0.55) * (1 - 0.7 * k);
+        const flick = cur.wiggle * 6 * f * f * Math.sin(tailPhase * 2.3 - i * 0.9);
+        let curl = T.curl2 != null ? lerp(T.curl, T.curl2, smooth(0.35, 0.75, f)) : T.curl;
+        if (W) curl = lerp(curl + cur.tailCurl, W.curl2 != null ? lerp(W.curl, W.curl2, smooth(0.72, 0.95, f)) : W.curl, k);
+        else curl += cur.tailCurl;
+        a += (curl + wave + flick + sp.tailSwing.x * f * 0.35) * DEG;
+        x += Math.cos(a) * T.len;
+        y += Math.sin(a) * T.len;
+        pts.push([x, y]);
+      }
+      return pts;
+    }
+
+    function apply(R, name, blink, ts) {
       const P = R.P;
       const [ox, oy] = P.origin;
       const breath = Math.sin(breathPhase) * 0.5 + 0.5;
       const purr = cur.purr * Math.sin(purrPhase) * 0.45;
 
       const sq = sp.squash.x;
-      const bodyScaleY = sq * (1 + 0.014 * cur.breathe * breath);
-      const bodyScaleX = 1 / Math.sqrt(Math.max(0.5, sq));
+      const bodyScaleY = sq * (1 + 0.014 * cur.breathe * breath) * ts.sy;
+      const bodyScaleX = (1 / Math.sqrt(Math.max(0.5, sq))) * ts.sx;
 
       const ground = 231;
       const sit = name === "sit";
-      const sw = sit ? sp.swing.x : sp.swing.x * 0.3;
-      R.root.setAttribute("transform", `translate(${f2(purr)} 0)`);
-      R.dangle.setAttribute(
-        "transform",
-        `rotate(${f2(sw)} ${ox + P.scruff[0]} ${P.scruff[1]}) ` +
-          `translate(${P.pivotX} ${ground}) scale(${bodyScaleX.toFixed(4)} ${bodyScaleY.toFixed(4)}) translate(${-P.pivotX} ${-ground})`,
-      );
+      const sag = sit ? sp.sag.x : 0;
 
       // body stretch from the neck when held (sit only)
       const stretch = sit ? sp.stretch.x : 1;
@@ -384,37 +532,47 @@
 
       // tail: chain of segments
       const T = P.tail;
-      const baseY = P.bodyTop + (T.base[1] - P.bodyTop) * stretch;
-      let x = ox + T.base[0], y = oy + baseY;
-      let a = (T.angle + cur.tailBase) * DEG;
-      const pts = [[x, y]];
-      for (let i = 1; i <= T.n; i++) {
-        const f = i / T.n;
-        const wave = cur.tailAmp * f * Math.sin(tailPhase - i * 0.55);
-        const flick = cur.wiggle * 6 * f * f * Math.sin(tailPhase * 2.3 - i * 0.9);
-        a += (T.curl + cur.tailCurl + wave + flick + sp.tailSwing.x * f * 0.35) * DEG;
-        x += Math.cos(a) * T.len;
-        y += Math.sin(a) * T.len;
-        pts.push([x, y]);
-      }
+      const pts = tailChain(P, stretch);
+      const [x, y] = pts[pts.length - 1];
       R.tail.setAttribute("d", smoothPath(pts));
-      R.tail.setAttribute("stroke-width", T.width);
+      const wk = T.wrap ? clamp(cur.tailWrap, 0, 1) : 0;
+      R.tail.setAttribute("stroke-width", f2(T.wrap ? lerp(T.width, T.wrap.width, wk) : T.width));
+      R.tailTip.setAttribute("r", f2(T.wrap ? lerp(T.tip, T.wrap.tip, wk) : T.tip));
       R.tailTip.setAttribute("cx", f2(x));
       R.tailTip.setAttribute("cy", f2(y));
+
+      // the point she hangs from: the grabbed spot itself, or the matching
+      // spot on the sitting cat when she was lying
+      let A = [ox + P.scruff[0], P.scruff[1]];
+      if (sit) {
+        if (grip.from === "sit") A = [grip.x, grip.y];
+        else A = grip.part === "head" ? [120, 70] : [120, 178];
+        anchorNow = A;
+      }
+      const sw = sit ? sp.swing.x : sp.swing.x * 0.3;
+      const offX = sp.offX.x, offY = sp.offY.x;
+      R.root.setAttribute("transform", `translate(${f2(purr)} 0)`);
+      R.dangle.setAttribute(
+        "transform",
+        `translate(${f2(offX)} ${f2(offY)}) rotate(${f2(sw)} ${f2(A[0])} ${f2(A[1])}) ` +
+          // held around the belly: squeezed in the middle, a bit longer
+          `translate(${f2(A[0])} ${f2(A[1])}) scale(${f2(1 - 0.07 * sag)} ${f2(1 + 0.05 * sag)}) translate(${f2(-A[0])} ${f2(-A[1])}) ` +
+          `translate(${P.pivotX} ${ground}) scale(${bodyScaleX.toFixed(4)} ${bodyScaleY.toFixed(4)}) translate(${-P.pivotX} ${-ground})`,
+      );
 
       // head
       const drift = cur.drift;
       const idleTilt = drift * (1.3 * Math.sin(t * 0.37) + 0.6 * Math.sin(t * 0.83 + 1));
       const wiggleTilt = cur.wiggle * 9 * Math.sin(t * 3.1);
       const lookX = cur.lookX + glance.x;
-      const lookY = cur.lookY + glance.y;
-      const counter = sit ? -sp.swing.x * 0.6 : 0;
+      const lookY = cur.lookY + glance.y + 3 * sag;
+      const counter = sit ? -sp.swing.x * (0.6 - 0.8 * sag) : 0;
       const tilt = (cur.tilt + idleTilt + wiggleTilt + lookX * 0.5) * P.tiltScale + counter;
       const hx = (cur.hx + lookX * 0.4 + drift * 0.8 * Math.sin(t * 0.29)) * (sit ? 1 : 0.4);
-      const hy = (cur.hy + drift * 0.7 * Math.sin(t * 0.5) - breath * 1.1 * cur.breathe - Math.abs(wiggleTilt) * 0.25) * (sit ? 1 : 0.4);
+      const hy = (cur.hy + drift * 0.7 * Math.sin(t * 0.5) - breath * 1.1 * cur.breathe - Math.abs(wiggleTilt) * 0.25 + 9 * sag) * (sit ? 1 : 0.4);
       R.head.setAttribute(
         "transform",
-        `translate(${f2(ox + P.neck[0] + hx)} ${f2(oy + P.neck[1] + hy)}) rotate(${f2(tilt)}) translate(${P.headCenter[0]} ${P.headCenter[1]})`,
+        `translate(${f2(ox + P.neck[0] + hx)} ${f2(oy + P.neck[1] + hy)}) rotate(${f2(tilt)}) scale(${P.headScale || 1}) translate(${P.headCenter[0]} ${P.headCenter[1]})`,
       );
 
       // depth: turning the head slides the face over the skull, the far eye
@@ -422,22 +580,25 @@
       const turn = clamp(cur.turn + lookX / 7, -1, 1) * P.depth;
       R.earGroup.setAttribute("transform", `translate(${f2(-turn * 4)} ${f2(-lookY * 0.35)})`);
       const flop = sp.earFlop.x;
+      const [earMin, earMax] = P.earRange;
       R.ears.forEach((ear, i) => {
         const left = i === 0 && R.ears.length > 1;
-        const base = left ? -cur.earL : cur.earR;
         const tw = !left ? earTwitch * 16 * Math.sin((1 - earTwitch) * 18) : 0;
-        const ang = base + (left ? -flop : flop) + tw;
+        // "outward" angle, clamped so the ear stays on the head
+        const out = clamp((left ? cur.earL : cur.earR) + flop + tw, earMin, earMax);
+        const ang = left ? -out : out;
         ear.g.setAttribute("transform", `rotate(${f2(ang)} ${ear.pivot[0]} ${ear.pivot[1]})`);
       });
 
       // eyes
       const lidAmt = clamp(Math.max(cur.lid, blink), 0, 1);
-      const shapeFade = clamp(Math.max(cur.happy, cur.closed), 0, 1);
+      const closed = cur.closed;
+      const shapeFade = clamp(Math.max(cur.happy, closed), 0, 1);
       R.eyes.forEach((E) => {
         const far = Math.sign(turn) === E.side ? Math.abs(turn) : 0; // eye on the side we turn towards
         const near = Math.sign(turn) === -E.side ? Math.abs(turn) : 0;
         const sx = cur.eye * (1 - 0.3 * far + 0.07 * near);
-        const sy = cur.eye * (1 - 0.06 * far + 0.04 * near);
+        const sy = cur.eye * (1 - 0.06 * far + 0.04 * near) * (P.eyeAspect || 1);
         const ex = E.x + E.side * cur.eyeGap + lookX + turn * 9 + E.side * far * 3;
         const ey = E.y + cur.eyeY + lookY;
         E.g.setAttribute("transform", `translate(${f2(ex)} ${f2(ey)}) scale(${sx.toFixed(3)} ${sy.toFixed(3)})`);
@@ -446,15 +607,20 @@
         E.lid.setAttribute("height", f2((E.r * 2.5 + 12) * lidAmt));
         E.lid.setAttribute("transform", `rotate(${f2(E.side * cur.slant)})`);
         E.happy.style.opacity = clamp(cur.happy, 0, 1).toFixed(3);
-        E.closed.style.opacity = clamp(cur.closed - cur.happy, 0, 1).toFixed(3);
+        E.closed.style.opacity = clamp(closed - cur.happy, 0, 1).toFixed(3);
         E.spark.style.opacity = clamp(cur.spark * (1 - shapeFade), 0, 1).toFixed(3);
       });
 
       R.ticks.setAttribute("transform", `translate(${f2(turn * 7)} 0)`);
       R.ticks.style.opacity = (0.85 * (1 - clamp(cur.closed, 0, 1) * 0.4)).toFixed(3);
-      R.brow.style.opacity = clamp(cur.brow, 0, 1).toFixed(3);
-      R.brow.setAttribute("transform", `translate(${f2(turn * 9)} ${f2(cur.eyeY)})`);
-      R.blush.style.opacity = clamp(cur.blush, 0, 1).toFixed(3);
+
+      R.fangs.style.opacity = fangs.toFixed(3);
+      R.fangs.style.display = fangs > 0.001 ? "" : "none";
+      const [fx, fy, fs] = P.fangs;
+      R.fangs.setAttribute(
+        "transform",
+        `translate(${f2(fx + lookX + turn * 9)} ${f2(fy + cur.eyeY * 0.6 + lookY * 0.5)}) scale(${f2(fs * (0.6 + 0.4 * fangs))})`,
+      );
     }
 
     // line boil: re-seed the grain a few times per second
@@ -467,26 +633,70 @@
 
     requestAnimationFrame(frame);
 
-    return {
+    const api = {
       el: svg,
       get pose() { return pose; },
-      get emotion() { return emotionName; },
+      get state() { return stateName; },
       // current (eased) values of the most telling parameters, for the dev panel
       params() {
         const keys = ["tilt", "turn", "lookX", "lookY", "eye", "lid", "slant", "earL", "earR", "tailAmp", "tailSpeed", "breathe"];
         const out = {};
         for (const k of keys) out[k] = cur[k];
         out.swing = sp.swing.x;
+        out.sag = sp.sag.x;
+        out.offX = sp.offX.x;
+        out.offY = sp.offY.x;
         out.squash = sp.squash.x;
         return out;
       },
+      // switch to a state; a state with the other pose also lies down / gets up
+      setState(name, overrides = {}) {
+        if (!STATES[name]) return;
+        stateName = name;
+        setTargets(name, overrides);
+        api.setPose(STATES[name].pose);
+      },
       setPose(p) {
         if (p === pose) return;
+        if (trans) shown = trans.to; // a new change of mind finishes the old one
         pose = p;
-        sp.squash.v -= 3.2; // squash down, swap at the bottom
-        swapAt = t + 0.09;
+        frozen.trans = null;
+        trans = p === shown ? null : { from: shown, to: p, t0: t, dur: transDur(p, held) };
       },
-      setEmotion,
+      // remember where the pointer went down; returns "head" | "body"
+      // (tail and ears can't be grabbed at all, see styles.css)
+      grab(clientX, clientY, targetEl) {
+        const m = scene.getScreenCTM();
+        let gx = 120, gy = 54;
+        if (m) {
+          const pt = svg.createSVGPoint();
+          pt.x = clientX;
+          pt.y = clientY;
+          const q = pt.matrixTransform(m.inverse());
+          gx = q.x;
+          gy = q.y;
+        }
+        const on = (sel) => targetEl && targetEl.closest && targetEl.closest(sel);
+        const from = trans ? trans.to : shown;
+        let part;
+        // lying: the face is the low front strip, plus the ear corner
+        if (from === "loaf") part = (gx > 45 && gy > 168) || gx > 175 ? "head" : "body";
+        else part = on(".head") || gy < 118 ? "head" : "body";
+        grip = { part, x: gx, y: gy, from };
+        return part;
+      },
+      setFangs(on) { fangsOn = !!on; },
+      get fangs() { return fangsOn; },
+      // design sheet: hold a transition at one moment
+      freeze({ trans: tr } = {}) {
+        if (tr) {
+          const [from, to, p] = tr;
+          shown = from;
+          pose = to;
+          trans = { from, to, t0: 0, dur: transDur(to, false) };
+          frozen.trans = p;
+        }
+      },
       setHeld(h) {
         if (held && !h) {
           sp.squash.x = 0.84; // land
@@ -502,9 +712,10 @@
         const P = POSES[pose];
         return { x: P.hearts[0], y: P.hearts[1] + 16 };
       },
-      EMOTIONS,
+      STATES,
     };
+    return api;
   }
 
-  window.GadseRig = { create, EMOTIONS };
+  window.GadseRig = { create, STATES };
 })();

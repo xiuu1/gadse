@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>Gadse – emotion sheet</title>
+    <title>Gadse – state sheet</title>
     <link rel="stylesheet" href="../src/styles.css" />
     <style>
       html, body { overflow: auto; background: #e9e6e1; font: 14px system-ui, sans-serif; color: #3a332c; }
@@ -17,38 +17,49 @@
     </style>
   </head>
   <body>
-    <h1>Gadse – emotion sheet</h1>
+    <h1>Gadse – state sheet</h1>
     <p>Everything is live. Drag the cat in the blue cell left and right to test the dangling physics.</p>
     <div class="grid" id="grid"></div>
     <script src="../src/cat.js"></script>
     <script>
+      // [label, state, drag?, overrides, setup]
       const cells = [
-        ["Neutral", "sit", "neutral"],
-        ["Looking to the side (depth)", "sit", "neutral", false, { lookX: 6, saccade: 0 }],
-        ["Staring into the abyss", "sit", "stare"],
-        ["Playful", "sit", "playful"],
-        ["Tired", "sit", "tired"],
-        ["Sad", "sit", "sad"],
-        ["Petted", "sit", "happy"],
-        ["Startled", "sit", "startled"],
-        ["Picked up (drag me)", "sit", "held", true],
-        ["Lying", "loaf", "neutral"],
-        ["Lying, looking aside", "loaf", "neutral", false, { lookX: -5, saccade: 0 }],
-        ["Lying, tired", "loaf", "tired"],
-        ["Lying, stare", "loaf", "stare"],
-        ["Sleeping", "loaf", "sleep"],
+        // every state, as the cat knows it
+        ...Object.keys(GadseRig.STATES).map((n) => [n, n, n === "held"]),
+        ["sit, looking to the side (depth)", "sit", false, { lookX: 6, saccade: 0 }],
+        ["lie, looking aside", "lie", false, { lookX: -5, saccade: 0 }],
+        ["sit, vampire fangs", "sit", false, null, (c) => c.setFangs(true)],
+        ["lie, vampire fangs", "lie", false, null, (c) => c.setFangs(true)],
+        ["Lie down / get up (live)", "sit", false, null, (c) => { let p = "sit"; setInterval(() => c.setState((p = p === "sit" ? "lie" : "sit")), 2600); }],
+        // frozen moments, for judging the in-between frames
+        ...[0.15, 0.3, 0.45, 0.6, 0.8].map((p) => [`Lying down, p=${p}`, "sit", false, null, (c) => c.freeze({ trans: ["sit", "loaf", p] })]),
+        ...[0.15, 0.3, 0.45, 0.65].map((p) => [`Getting up, p=${p}`, "lie", false, null, (c) => c.freeze({ trans: ["loaf", "sit", p] })]),
+        ["Held by the body (drag me)", "held", true, { spark: 0, eye: 1.06, earL: 4, earR: 4 }, (c) => grabAt(c, ".rig-sit .body", 0.5, 0.4)],
+        ["Lying, grabbed by the head", "lie", true, null, (c) => grabAt(c, ".rig-loaf .eye", 0.5, 0.5, true)],
       ];
+      // simulate a pointer-down on a part of the cat, then hold her
+      function grabAt(c, sel, fx, fy, pickUp) {
+        setTimeout(() => {
+          c.setHeld(false);
+          const el = c.el.querySelector(sel);
+          const r = el.getBoundingClientRect();
+          c.grab(r.x + r.width * fx, r.y + r.height * fy, el);
+          c.setHeld(true);
+          if (pickUp) c.setState("held");
+        }, 300);
+      }
       const grid = document.getElementById("grid");
-      for (const [label, pose, emotion, drag, over] of cells) {
+      for (const [label, state, drag, over, setup] of cells) {
         const cell = document.createElement("div");
         cell.className = "cell" + (drag ? " drag" : "");
         cell.innerHTML = `<div class="art"></div><div class="label">${label}</div>`;
         grid.appendChild(cell);
         const art = cell.querySelector(".art");
-        const cat = GadseRig.create(art, { pose, emotion });
-        if (over) cat.setEmotion(emotion, over);
+        const cat = GadseRig.create(art, { state });
+        if (over) cat.setState(state, over);
+        if (setup) setup(cat);
         if (drag) {
-          cat.setHeld(true);
+          if (!setup) cat.setHeld(true);
           let last = null;
           art.addEventListener("pointermove", (e) => {
             if (!(e.buttons & 1)) return;

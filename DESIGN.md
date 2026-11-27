@@ -6,8 +6,8 @@ A small, chunky **black cat** drawn as a soft silhouette.
 
 - **Body:** one fuzzy black shape (#141414) with no inner lines. The edge is slightly rough, like felt or fur.
 - **Sticker rim:** a thin cream outline (#fffaf2) around the whole cat. It keeps the cat readable on dark wallpapers and gives it a cozy sticker look.
-- **Face:** cream **ring eyes** carry nearly all the expression. There's a tiny pink nose dot and two short cream whisker strokes on each side. There's no mouth.
-- **Accents:** pink toe beans (only when paws face the viewer), pink blush ticks when happy, small black sticker hearts, and soft blue "thinking" dots when dreamy.
+- **Face:** cream **ring eyes** carry nearly all the expression. There are two short cream whisker strokes on each side. There's no mouth. Optional tiny white vampire fangs can be switched on in the dev panel (idea stage).
+- **Accents:** small white hearts when petted, and soft blue "thinking" dots when dreamy. No blush, no brow marks.
 - **Motion:** slow and soft. She breathes all the time, and her tail sways gently. When she changes pose there's a little squash, never a hard cut.
 
 ### Eye vocabulary
@@ -22,10 +22,16 @@ A small, chunky **black cat** drawn as a soft silhouette.
 
 ## Poses
 - **Sit:** front-facing, chunky, tail curled around her side. The default pose.
-- **Loaf:** lying on her belly, head to the side, tail hanging.
+- **Loaf:** two simple soft blobs overlapping: a big round dome (its underside bulging too) and a smaller oval head in front of it, lower and to the right. One ear on the head. The tail rises from the dome in an S-curve with a hooked tip; asleep it curls around her rear and rests on the floor under her. Lying down: she sinks into herself, then pours out sideways into the puddle. Getting up: the puddle gathers itself and she pops up with a little overshoot. (Both shapes merge as one soft blob while changing.)
 - **Sleep:** loaf with closed eyes, slower breathing and "z z Z".
 - **Peek:** only her head shows over an edge (the box in the intro, later window edges and screen sides).
 - *Later:* stretch (front down, butt up), walk cycle, scratch/paw-swipe, lying on top of a window.
+
+## States
+Everything she can look like is one list of states (`STATES` in `src/cat.js`). Each state names its pose and its look; switching to a state with the other pose plays the lie-down / get-up transition.
+- **Sitting:** `sit`, `sit-stare`, `sit-playful`, `sit-tired`, `sit-sad`, `sit-petted`, `sit-startled`, `held`.
+- **Lying** (made for the flat pose: the ear lies flat to the side and only perks up when she's alert, the eyes barely change size): `lie`, `lie-content`, `lie-watch`, `lie-tired`, `lie-petted`, `lie-startled`, `sleep`.
+- Ears always stay on the head: their roots reach deep into it and their turning is limited per pose.
 
 ## Moods (simple)
 Two hidden values drive her behaviour:
@@ -34,7 +40,9 @@ Two hidden values drive her behaviour:
 
 ## Interactions
 - **Click:** pet her (happy eyes, purr wiggle, hearts). Clicking a sleeping cat wakes her up.
-- **Drag:** pick her up (big eyes, she dangles).
+- **Drag:** pick her up (big eyes, she dangles). The tail and ears can't be clicked or grabbed (clicks go through them). How she hangs depends on where you grab her:
+  - **head:** dangles from the scruff, body stretches down.
+  - **body:** held around the belly like a heavy sack: head sinks into her shoulders, tail hangs, she swings only a little.
 - **Right-click:** settings.
 - *Later:* she reacts when the cursor is near her and swipes at it.
 
