@@ -124,13 +124,18 @@
       yawn: { x: 1, y: 19, w: 25, h: 26, up: 14, eyeUp: 15, lift: 9, roll: 7, back: 0.2, earRoot: -22, earDrop: 7, chin: 42 },
       body: "M-21 124 C -23 160, -30 196, -30 216 C -30 230, -16 231, 1 231 C 17 231, 30 229, 29 214 C 28 194, 22 160, 20 124 Z",
       bodyTop: 124,
+      // the hidden neck: its top is deep inside the head (head coords, half
+      // width w), its bottom deep inside the body (this far below bodyTop)
+      neckJoin: { top: 12, w: 19, bottom: 22 },
       // front legs for scratching: chunky, they grow out of the top of the
       // chest right under the head and reach up in front of it (they're closer
       // to the screen). A stroke starts above the head between the ears and
       // drags down over the face; x is the paw's distance from the middle at
       // the top and at the bottom of a stroke.
       arms: { shoulder: [10, 158], top: 42, bottom: 124, x: [13, 19], width: [24, 17], paw: 10.5 },
-      tail: { base: [-20, 222], angle: 182, curl: 11, n: 10, len: 9.5, width: 23, tip: 12.5 },
+      // thin where it grows out of her, swelling into a round club at the tip
+      // (widths: at the root, halfway and at the tip)
+      tail: { base: [-20, 222], angle: 182, curl: 11, n: 10, len: 9.5, widths: [10, 19, 24] },
       // little hind feet, tucked away inside the body while she sits; when
       // she's picked up they slide out below her and dangle, swinging a beat
       // behind the body like loose weights. x: each hip, hip: hip height,
@@ -172,11 +177,14 @@
       // lying: an S-curve with a hooked tip (curl changes along the tail);
       // asleep (tailWrap): from the rear, along the floor in front of her
       tail: {
-        base: [102, 130], angle: 256, curl: 13, curl2: -12, n: 11, len: 9.4, width: 26, tip: 13.5,
+        base: [102, 130], angle: 256, curl: 13, curl2: -12, n: 11, len: 9.4, widths: [14, 23, 27],
         // asleep: curls around her rear, then tucks forward along the floor
-        wrap: { base: [36, 170], angle: 200, curl: -21.6, curl2: -1.5, width: 18, tip: 9.5 },
-        // fast asleep (tailFlat): straight out behind her, resting on the floor
-        flat: { base: [66, 210], angle: 181, curl: 0, curl2: 0, width: 21, tip: 11 },
+        wrap: { base: [36, 170], angle: 200, curl: -21.6, curl2: -1.5, widths: [18, 18, 19] },
+        // fast asleep (tailFlat): from under her rear, straight out along the
+        // floor; wide where it leaves her, tapering to a little point. It dips
+        // slightly as it thins, so its underside stays flat on the floor. It
+        // reaches out past the left of her box (the window has room there).
+        flat: { base: [86, 212], angle: 176.5, curl: 0, curl2: 0, len: 11, widths: [30, 20, 4] },
       },
       hearts: [180, 150],
       // where dream bubbles may rise from while she sleeps: anywhere over her
@@ -225,7 +233,7 @@
       stride: 10, // how far a foot swings forward/back
       step: 6, // how high a foot lifts
       // rises out of the rump, then hooks forward at the tip
-      tail: { base: [54, 141], angle: 236, curl: 8, curl2: 19, n: 10, len: 8.4, width: 16, tip: 9 },
+      tail: { base: [54, 141], angle: 236, curl: 8, curl2: 19, n: 10, len: 8.4, widths: [9, 15, 17] },
       hearts: [150, 87],
       tiltScale: 0.6, depth: 1,
       shadow: [120, 80],
@@ -265,6 +273,24 @@
     }
     const l = pts[pts.length - 1];
     return d + ` L${f2(l[0])} ${f2(l[1])}`;
+  }
+
+  // closed outline of a chain with a width at each point (a tail that's thin
+  // at the root and thick at the tip, or the other way round); the far end is
+  // left flat, a round tip circle caps it
+  function ribbonPath(pts, widths) {
+    const n = pts.length;
+    const L = [], R = [];
+    for (let i = 0; i < n; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len, ny = dx / len, h = widths[i] / 2;
+      L.push([pts[i][0] + nx * h, pts[i][1] + ny * h]);
+      R.push([pts[i][0] - nx * h, pts[i][1] - ny * h]);
+    }
+    R.reverse();
+    return smoothPath(L) + smoothPath(R).replace(/^M/, " L") + " Z";
   }
 
   // closed, slightly irregular hand-drawn ring
@@ -473,10 +499,14 @@
     const root = el("g", { class: `rig rig-${poseName}` }, scene);
 
     const dangle = el("g", {}, root);
-    const bodySil = el("g", { class: "sil", filter: `url(#${P.legs ? "furgoo" : "fur"}${id})` }, dangle);
+    // merged (furgoo) so the tail and feet melt into the body with soft joins
+    const bodySil = el("g", { class: "sil", filter: `url(#furgoo${id})` }, dangle);
     const tail = el("path", { class: "tail" }, bodySil);
-    const tailTip = el("circle", { class: "tail-tip", r: P.tail.tip }, bodySil);
+    const tailTip = el("circle", { class: "tail-tip", r: P.tail.widths[2] / 2 }, bodySil);
     const body = el("path", { class: "body", d: P.body }, bodySil);
+    // a neck hidden behind the head, joining it to the body, so no gap opens
+    // when the head lifts or rolls (yawning, nodding)
+    const neck = P.neckJoin ? el("path", { class: "neck" }, bodySil) : null;
     const legs = (P.legs || []).map(() => el("path", { class: "leg" }, bodySil));
     // dangling feet go behind the body, so they grow out from under it
     const feet = P.feet ? P.feet.x.map(() => bodySil.insertBefore(el("path", { class: "leg" }, bodySil), body)) : null;
@@ -543,7 +573,7 @@
       arms.sil = armSil;
     }
 
-    return { P, root, dangle, tail, tailTip, body, legs, feet, arms, head, earGroup, ears, face, eyes, ticks, fangs, letter, mouth };
+    return { P, root, dangle, tail, tailTip, body, neck, legs, feet, arms, head, earGroup, ears, face, eyes, ticks, fangs, letter, mouth };
   }
 
 
@@ -1104,6 +1134,7 @@
       }
       let a = mix(T.angle + cur.tailBase, W && W.angle, F && F.angle) * DEG;
       const curlOf = (S, f, from, to) => (S.curl2 != null ? lerp(S.curl, S.curl2, smooth(from, to, f)) : S.curl);
+      const step = mix(T.len, W && (W.len ?? T.len), F && (F.len ?? T.len));
       const pts = [[x, y]];
       for (let i = 1; i <= T.n; i++) {
         const f = i / T.n;
@@ -1111,8 +1142,8 @@
         const flick = cur.wiggle * 6 * f * f * Math.sin(tailPhase * 2.3 - i * 0.9);
         const curl = mix(curlOf(T, f, 0.35, 0.75) + cur.tailCurl, W && curlOf(W, f, 0.72, 0.95), F && curlOf(F, f, 0, 1));
         a += (curl + wave + flick + sp.tailSwing.x * f * 0.35) * DEG;
-        x += Math.cos(a) * T.len;
-        y += Math.sin(a) * T.len;
+        x += Math.cos(a) * step;
+        y += Math.sin(a) * step;
         pts.push([x, y]);
       }
       return pts;
@@ -1224,11 +1255,15 @@
       const T = P.tail;
       const pts = tailChain(P, stretch);
       const [x, y] = pts[pts.length - 1];
-      R.tail.setAttribute("d", smoothPath(pts));
+      // width along the tail: a soft curve through root, middle and tip widths
       const [tn, tw, tf] = tailMix(T);
-      const tmix = (key) => T[key] * tn + (T.wrap ? T.wrap[key] * tw : 0) + (T.flat ? T.flat[key] * tf : 0);
-      R.tail.setAttribute("stroke-width", f2(tmix("width")));
-      R.tailTip.setAttribute("r", f2(tmix("tip")));
+      const [w0, w1, w2] = [0, 1, 2].map((j) => T.widths[j] * tn + (T.wrap ? T.wrap.widths[j] * tw : 0) + (T.flat ? T.flat.widths[j] * tf : 0));
+      const widths = pts.map((_, i) => {
+        const f = i / (pts.length - 1);
+        return w0 * 2 * (f - 0.5) * (f - 1) - w1 * 4 * f * (f - 1) + w2 * 2 * f * (f - 0.5);
+      });
+      R.tail.setAttribute("d", ribbonPath(pts, widths));
+      R.tailTip.setAttribute("r", f2(w2 / 2));
       R.tailTip.setAttribute("cx", f2(x));
       R.tailTip.setAttribute("cy", f2(y));
 
@@ -1276,6 +1311,20 @@
         "transform",
         `translate(${f2(ox + P.neck[0] + hx)} ${f2(oy + P.neck[1] + hy)}) rotate(${f2(tilt)}) scale(${P.headScale || 1}) translate(${P.headCenter[0]} ${P.headCenter[1]})${headBack}`,
       );
+      if (R.neck) {
+        // the same transform as the head, for a point in head coords
+        const NJ = P.neckJoin, s = P.headScale || 1;
+        const c = Math.cos(tilt * DEG), sn = Math.sin(tilt * DEG);
+        const back = headBack ? 1 - P.yawn.back * Y.pitch : 1;
+        const inHead = (lx, ly) => {
+          const yb = headBack ? P.yawn.chin + (ly - P.yawn.chin) * back : ly;
+          const px = (lx + P.headCenter[0]) * s, py = (yb + P.headCenter[1]) * s;
+          return [ox + P.neck[0] + hx + c * px - sn * py, oy + P.neck[1] + hy + sn * px + c * py];
+        };
+        const [a, b] = [inHead(-NJ.w, NJ.top), inHead(NJ.w, NJ.top)];
+        const by = oy + P.bodyTop + NJ.bottom * stretch;
+        R.neck.setAttribute("d", `M${f2(a[0])} ${f2(a[1])} L${f2(b[0])} ${f2(b[1])} L${f2(ox + NJ.w)} ${f2(by)} L${f2(ox - NJ.w)} ${f2(by)} Z`);
+      }
 
       // scratching: each paw presses on the glass high up, drags slowly down
       // (easing in and out, a little arc), then lifts off and goes back up
@@ -1578,9 +1627,9 @@
       setPace(pxPerSec) { pace = Math.max(0, pxPerSec); },
       get fangs() { return fangsOn; },
       // design sheet: hold a transition at one moment
-      freeze({ trans: tr, yawn: yp } = {}) {
+      freeze({ trans: tr, yawn: yp, side = 1 } = {}) {
         if (yp != null) {
-          yawn = { t0: t, dur: 2.8, side: 1, big: 1 };
+          yawn = { t0: t, dur: 2.8, side, big: 1 };
           frozen.yawn = yp;
         }
         if (tr) {

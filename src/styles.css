@@ -31,7 +31,7 @@ body {
 
 /* silhouette */
 .cat .sil { fill: var(--ink); }
-.cat .tail { fill: none; stroke: var(--ink); stroke-linecap: round; stroke-linejoin: round; }
+.cat .tail { fill: var(--ink); }
 .cat .shadow { fill: rgba(0, 0, 0, 0.2); pointer-events: none; }
 
 /* face: chalky two-tone rings, black inside (they poke out of the head) */

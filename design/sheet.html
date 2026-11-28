@@ -36,9 +36,7 @@
         ["walk-proud, with a letter", "walk-proud", false, null, (c) => { c.setPace(40); c.setLetter(true, true); }],
         ["sit, letter on the floor", "sit", false, { lookY: 4 }, (c) => { c.setLetter(true, true); setTimeout(() => c.dropLetter(), 200); }],
         ["sit, note open", "sit", false, { lookY: -4 }, (c) => c.openLetter("what's up pookie")],
-        ["sit, long note open", "sit", false, { lookY: -4 }, (c) => c.openLetter("dear human,
-more snacks pls.
-regards, me")],
+        ["sit, long note open", "sit", false, { lookY: -4 }, (c) => c.openLetter("dear human,\nmore snacks pls.\nregards, me")],
         // mouth → drop → open → close, over and over
         ["Letter, all of it (live)", "sit", false, null, (c) => {
           const notes = ["i love u", "*meow*", "i want to bite u", "remember to treat yourself well"];
