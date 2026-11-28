@@ -29,6 +29,10 @@
       T.event.listen("marks", async ({ payload }) => {
         clearTimeout(clearTimer);
         stage.innerHTML = payload.svg;
+        // the same size as the cat (scaled around her feet, see setSize in main.js)
+        const size = payload.size || 1;
+        stage.style.transformOrigin = "120px 247px";
+        stage.style.transform = size === 1 ? "" : `scale(${size})`;
         // hearts and bubbles still in the air float on from where they were
         floats = GadseRig.floaters(stage.firstElementChild, payload.filter);
         floats.adopt(payload.floaters || [], now());

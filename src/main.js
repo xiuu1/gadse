@@ -92,7 +92,7 @@ function brainTick() {
   if (lying() && mood.energy > 0.65 && Math.random() < 0.3) return feel("sit", rand(3000, 6000));
   const roam = !lying() && roamAllowed;
   // rarely she goes off for a while and comes back with a letter
-  if (roam && mood.energy > 0.5 && now - lastOuting > OUTING_GAP && Math.random() < 0.05) {
+  if (roam && lettersAllowed && mood.energy > 0.5 && now - lastOuting > OUTING_GAP && Math.random() < 0.05) {
     startOuting();
     return;
   }
@@ -128,6 +128,7 @@ function fangTick() {
 // on her screen. Anything you do to her (click, drag, menu) stops her.
 // ---------------------------------------------------------------------------
 let roamAllowed = !TAURI; // the browser preview always roams; the app asks the settings
+let lettersAllowed = true; // right-click menu → "Bring letters"
 let onTop = true;
 let walk = null; // { dir, x, y, toX, speed, t0, last }
 let walkStarting = false;
@@ -136,18 +137,45 @@ async function loadSettings() {
   if (!TAURI) return;
   const s = await TAURI.core.invoke("get_settings");
   roamAllowed = !!s.roam;
+  lettersAllowed = s.letters !== false;
   onTop = !!s.always_on_top;
-  if (!roamAllowed) stopWalk();
+  setSize(s.size || 1);
+  if (!roamAllowed || (!lettersAllowed && outing)) stopWalk();
+}
+
+// ---------------------------------------------------------------------------
+// Size (right-click menu → "Size"; full size is the largest). The whole stage
+// is scaled around the spot between her feet, so she stays standing right
+// where she is, and everything about the window (PAD, where the ground is)
+// stays the same. Only her box gets narrower: BOX_L/BOX_W say where it is.
+// ---------------------------------------------------------------------------
+const GROUND = 16 + 231; // where her feet touch down, in her box (stage px)
+let size = 1;
+let BOX_L = 0, BOX_W = 240; // her (scaled) box: left edge in the stage, width
+function setSize(s) {
+  size = clamp(s, 0.3, 1);
+  BOX_L = 120 * (1 - size);
+  BOX_W = 240 * size;
+  stage.style.transformOrigin = `120px ${GROUND}px`;
+  stage.style.transform = size === 1 ? "" : `scale(${size})`;
 }
 
 // how far the window (mover coords, logical px) may go left and right so the
-// cat herself stays on screen; her box has some empty space on both sides
+// cat herself stays on screen; her box has some empty space on both sides.
+// Up on a window she stays on that window's top edge.
 async function walkBounds() {
-  const slack = 12; // her box has a little empty space at the ends
-  if (!win) return { min: -slack, max: window.innerWidth - 240 + slack };
+  const slack = 12 * size; // her box has a little empty space at the ends
+  if (!win) return { min: -BOX_L - slack, max: window.innerWidth - BOX_L - BOX_W + slack };
   const a = await screenArea();
   if (!a) return null;
-  return { min: a.x / a.scale - PAD - slack, max: (a.x + a.w) / a.scale - PAD - 240 + slack };
+  const b = { min: a.x / a.scale - PAD - BOX_L - slack, max: (a.x + a.w) / a.scale - PAD - BOX_L - BOX_W + slack };
+  const l = await ledge(a);
+  if (l) {
+    b.min = Math.max(b.min, l.l + FOOTING * size - PAD - 120);
+    b.max = Math.min(b.max, l.r - FOOTING * size - PAD - 120);
+    b.ledge = true;
+  }
+  return b;
 }
 
 // how she walks depends on her mood: proud (tail up, springy) when she's full
@@ -172,10 +200,10 @@ async function startWalk(style) {
     if (!b || held || press || drag || sleeping || lying()) return;
     const x = clamp(mover.x, b.min, b.max);
     const roomL = x - b.min, roomR = b.max - x;
-    if (roomL + roomR < 40) return;
+    if (roomL + roomR < 40 * size) return;
     const dir = Math.random() * (roomL + roomR) < roomR ? 1 : -1; // more room, more likely
-    const dist = Math.min(dir > 0 ? roomR : roomL, rand(110, 420));
-    if (dist < 30) return;
+    const dist = Math.min(dir > 0 ? roomR : roomL, rand(110, 420) * size);
+    if (dist < 30 * size) return;
     leaveMarks();
     beginWalk(x, mover.y, x + dir * dist, WALKS[style] ? style : chooseWalk());
   } finally {
@@ -202,8 +230,8 @@ function walkStep(now) {
   w.last = now;
   // first she gets up onto all fours (the pose change), then she sets off
   // and slows down for the last few steps
-  const ramp = clamp((now - w.t0 - 550) / 400, 0, 1) * clamp(Math.abs(w.toX - w.x) / 25, 0.35, 1);
-  w.x += w.dir * w.speed * ramp * dt;
+  const ramp = clamp((now - w.t0 - 550) / 400, 0, 1) * clamp(Math.abs(w.toX - w.x) / (25 * size), 0.35, 1);
+  w.x += w.dir * w.speed * size * ramp * dt;
   cat.setPace(w.speed * ramp);
   const arrived = w.dir > 0 ? w.x >= w.toX : w.x <= w.toX;
   if (arrived) w.x = w.toX;
@@ -246,7 +274,7 @@ const OUTING_GAP = 20 * 60_000; // at least this long between two outings
 
 // the window x where she's just out of sight past the left (-1) or right (1)
 // edge (her box plus a little for whiskers and tail)
-const offscreenX = (b, dir) => (dir > 0 ? b.max + 240 + 8 : b.min - 240 - 8);
+const offscreenX = (b, dir) => (dir > 0 ? b.max + BOX_W + 8 : b.min - BOX_W - 8);
 
 // which sides she may leave by: not toward a neighbouring screen, or she'd
 // just walk onto it
@@ -281,7 +309,8 @@ async function startOuting() {
     const b = await walkBounds();
     const edges = await openEdges();
     await mover.begin();
-    if (!b || held || press || drag || sleeping || lying()) return false;
+    // up on a window there's no walking off the screen's edge
+    if (!b || b.ledge || held || press || drag || sleeping || lying()) return false;
     const x = clamp(mover.x, b.min, b.max);
     // the nearer side she may leave by
     const near = x - b.min < b.max - x ? -1 : 1;
@@ -313,7 +342,7 @@ function comeBack() {
   const x = offscreenX(o.b, o.dir);
   // in from the side she left by, a good way onto the screen
   const room = o.b.max - o.b.min;
-  const dist = Math.min(room, rand(140, 520));
+  const dist = Math.min(room, rand(140, 520) * size);
   const toX = o.dir > 0 ? o.b.max - dist : o.b.min + dist;
   mover.x = x;
   mover.y = o.y;
@@ -369,11 +398,12 @@ function dropLetter(side) {
 // too little room it opens below her)
 let noteSide = "above";
 async function roomAbove() {
-  const top = svg.getBoundingClientRect().top + 16; // her box's top in the window
-  if (!win) return top;
+  // her box's top in the window (in px of the screen; the note counts in her own, unscaled px)
+  const top = svg.getBoundingClientRect().top + 16 * size;
+  if (!win) return top / size;
   const a = await screenArea();
   if (!a) return null;
-  return winInfo.y / winInfo.scale + top - a.y / a.scale;
+  return (winInfo.y / winInfo.scale + top - a.y / a.scale) / size;
 }
 
 // the letter is clicked: it unfolds into a note above her (or below her,
@@ -458,7 +488,7 @@ function leaveMarks() {
   if (win) {
     TAURI.event.emitTo("marks", "marks", {
       svg: left.svg.outerHTML, floaters: left.floaters, filter: left.filter,
-      x: winInfo.x, y: winInfo.y, onTop,
+      x: winInfo.x, y: winInfo.y, onTop, size,
     });
     return;
   }
@@ -575,18 +605,68 @@ function startHeld() {
 // Letting go: she doesn't spring back up into her old spot, she drops and
 // lands a little below where her dangling feet were. The window itself falls,
 // moved every frame (like walking), so she never jumps.
+//
+// Close to something to stand on (the bottom of the screen, i.e. the top of
+// the taskbar, or the top edge of a window), she quietly lands right on it
+// instead, so she doesn't end up hovering just above it.
 const LAND_BELOW_FEET = 12;
+const SNAP = 44; // how close (logical px) a surface must be to her landing spot
+const SNAP_UP = 20; // how far she may be lifted up onto a surface (logical px)
+const FOOTING = 22; // how much ledge she needs on each side of her middle (logical px, full size)
+
+// the top edges of other windows she could stand on (logical px)
+async function surfaces(a) {
+  if (!win) return [];
+  try {
+    const s = a.scale;
+    // only ones on this screen's work area (not the top of a maximized window)
+    const top = a.y / s + 40, bottom = (a.y + a.h) / s;
+    return (await TAURI.core.invoke("surfaces"))
+      .map(([l, t, r]) => ({ l: l / s, y: t / s, r: r / s }))
+      .filter((w) => w.y > top && w.y < bottom);
+  } catch {
+    return [];
+  }
+}
+
+// the window top she's standing on right now, or null (on the floor, or in the air)
+async function ledge(a) {
+  await refreshWindowInfo();
+  const ground = winInfo.y / winInfo.scale + PAD + GROUND;
+  if (Math.abs((a.y + a.h) / a.scale - ground) < 3) return null;
+  const cx = winInfo.x / winInfo.scale + PAD + 120;
+  return (await surfaces(a)).find((s) => Math.abs(s.y - ground) < 3 && s.l <= cx && s.r >= cx) || null;
+}
+
 async function dropDown() {
-  const feet = cat.footDrop();
-  if (feet <= 0) return;
-  let dy = feet + LAND_BELOW_FEET;
-  // not below the bottom of the screen (the taskbar counts as floor)
+  const feet = cat.footDrop() * size;
+  let dy = feet > 0 ? feet + LAND_BELOW_FEET * size : 0;
   if (win) {
     const a = await screenArea();
     if (a) {
       const floor = (a.y + a.h) / a.scale;
-      const ground = mover.y + PAD + 16 + 231; // where her feet touch down
-      dy = Math.min(dy, Math.max(0, floor - ground));
+      const ground = mover.y + PAD + GROUND; // where her feet touch down
+      const land = ground + dy;
+      // the nearest surface close to where she'd land (one a little above her
+      // standing line too: let go a few px sunk into a title bar, she's lifted onto it)
+      let best = null;
+      const consider = (y) => {
+        if (y < ground - SNAP_UP || Math.abs(y - land) > SNAP) return;
+        if (best == null || Math.abs(y - land) < Math.abs(best - land)) best = y;
+      };
+      consider(floor);
+      const cx = mover.x + PAD + 120, half = FOOTING * size;
+      for (const s of await surfaces(a)) if (s.l <= cx - half && s.r >= cx + half) consider(s.y);
+      if (best != null) dy = best - ground;
+      // never below the bottom of the screen (the taskbar counts as floor)
+      dy = Math.min(dy, floor - ground);
+      if (dy < -SNAP_UP) dy = 0; // let go far down in the taskbar: she stays (as before)
+      if (dy < 0) {
+        // just a nudge up onto it, no fall
+        mover.y = Math.round(mover.y + dy);
+        mover.moveTo(mover.x, mover.y);
+        return;
+      }
     }
   }
   dy = Math.round(dy);
@@ -943,7 +1023,7 @@ async function goHome() {
   const a = await screenArea();
   if (!a) return;
   // the cat's box sits bottom-right; the transparent padding may hang off-screen
-  const x = Math.round(a.x + a.w - (PAD + 240 + 60) * a.scale);
+  const x = Math.round(a.x + a.w - (PAD + BOX_L + BOX_W + 60 * size) * a.scale);
   const y = Math.round(a.y + a.h - (PAD + 250) * a.scale);
   await win.setPosition(new TAURI.dpi.PhysicalPosition(x, y));
   await refreshWindowInfo();
@@ -957,7 +1037,7 @@ async function goHome() {
     TAURI.event.listen("reset-position", goHome);
     TAURI.event.listen("dev", (e) => devCommand(e.payload));
     TAURI.event.listen("settings-changed", loadSettings);
-    loadSettings();
+    await loadSettings();
     await goHome();
     await win.show();
     hoverLoop();
@@ -970,7 +1050,7 @@ async function goHome() {
 
 // handy for previewing: GadseDebug.cat.setState("lie-watch"), GadseDebug.mood.energy = 0.2
 window.GadseDebug = {
-  mood, cat, dev: devCommand, walk: startWalk, outing: startOuting,
+  mood, cat, dev: devCommand, walk: startWalk, outing: startOuting, setSize,
   get walking() { return !!walk; }, get sleeping() { return sleeping; },
   get outing_() { return outing && outing.phase; }, get letter() { return cat.letterAt; },
 };

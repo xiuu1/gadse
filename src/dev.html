@@ -41,6 +41,8 @@
     <div class="box">
       <label class="toggle">Always on top <input type="checkbox" id="set-top" /></label>
       <label class="toggle">Wander around <input type="checkbox" id="set-roam" /></label>
+      <label class="toggle">Bring letters <input type="checkbox" id="set-letters" /></label>
+      <label class="toggle">Size <input type="range" id="set-size" min="0.4" max="1" step="0.05" /></label>
       <label class="toggle">Start with computer <input type="checkbox" id="set-autostart" /></label>
     </div>
 
@@ -132,7 +134,11 @@
         $("set-top").checked = s.always_on_top;
         $("set-roam").checked = s.roam;
         $("set-autostart").checked = s.autostart;
+        $("set-letters").checked = s.letters;
+        $("set-size").value = s.size;
       }
+      $("set-letters").onchange = (e) => invoke("set_setting", { key: "letters", value: e.target.checked });
+      $("set-size").onchange = (e) => invoke("set_setting", { key: "size", value: Number(e.target.value) });
       $("set-top").onchange = (e) => invoke("set_setting", { key: "always_on_top", value: e.target.checked });
       $("set-roam").onchange = (e) => invoke("set_setting", { key: "roam", value: e.target.checked });
       $("set-autostart").onchange = (e) => invoke("set_setting", { key: "autostart", value: e.target.checked });

@@ -5,7 +5,7 @@ use std::{fs, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 use tauri::{
-    menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu},
     AppHandle, Emitter, Manager, WebviewWindow, Wry,
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
@@ -19,13 +19,18 @@ struct Settings {
     always_on_top: bool,
     /// true = she wanders around the screen now and then, false = she stays where you put her
     roam: bool,
+    /// true = now and then she goes off and comes back with a letter
+    letters: bool,
+    /// how big she is, as a fraction of her full size (1.0 = full size, the largest;
+    /// she starts out "Medium")
+    size: f64,
     /// autostart is on by default: it gets switched on once, on the first run
     autostart_initialized: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { always_on_top: true, roam: true, autostart_initialized: false }
+        Self { always_on_top: true, roam: true, letters: true, size: 0.85, autostart_initialized: false }
     }
 }
 
@@ -118,6 +123,21 @@ fn set_roam(app: &AppHandle, roam: bool) {
     save_settings(app, &settings);
 }
 
+fn set_letters(app: &AppHandle, letters: bool) {
+    let mut settings = load_settings(app);
+    settings.letters = letters;
+    save_settings(app, &settings);
+}
+
+/// The sizes offered in the menu: full size is the largest.
+const SIZES: [(f64, &str); 4] = [(1.0, "Big"), (0.85, "Medium"), (0.7, "Small"), (0.55, "Tiny")];
+
+fn set_size(app: &AppHandle, size: f64) {
+    let mut settings = load_settings(app);
+    settings.size = size.clamp(0.3, 1.0);
+    save_settings(app, &settings);
+}
+
 fn set_autostart(app: &AppHandle, enabled: bool) {
     let autolaunch = app.autolaunch();
     let _ = if enabled { autolaunch.enable() } else { autolaunch.disable() };
@@ -143,17 +163,32 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let on_top = CheckMenuItem::with_id(app, "on_top", "Always on top", true, settings.always_on_top, None::<&str>)?;
     let roam = CheckMenuItem::with_id(app, "roam", "Wander around", true, settings.roam, None::<&str>)?;
     let autostart = CheckMenuItem::with_id(app, "autostart", "Start with computer", true, autostart_enabled, None::<&str>)?;
+    let letters = CheckMenuItem::with_id(app, "letters", "Bring letters", true, settings.letters, None::<&str>)?;
+    let size = Submenu::with_id(app, "size", "Size", true)?;
+    for (value, label) in SIZES {
+        let checked = (settings.size - value).abs() < 0.01;
+        size.append(&CheckMenuItem::with_id(app, format!("size:{value}"), label, true, checked, None::<&str>)?)?;
+    }
     let quit = MenuItem::with_id(app, "quit", "Quit gadse", true, None::<&str>)?;
 
-    Menu::with_items(app, &[&on_top, &roam, &autostart, &PredefinedMenuItem::separator(app)?, &quit])
+    Menu::with_items(
+        app,
+        &[&on_top, &roam, &letters, &size, &autostart, &PredefinedMenuItem::separator(app)?, &quit],
+    )
 }
 
 fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
     match event.id().as_ref() {
         "on_top" => set_on_top(app, !load_settings(app).always_on_top),
         "roam" => set_roam(app, !load_settings(app).roam),
+        "letters" => set_letters(app, !load_settings(app).letters),
         "autostart" => set_autostart(app, !app.autolaunch().is_enabled().unwrap_or(false)),
         "quit" => app.exit(0),
+        id if id.starts_with("size:") => {
+            if let Ok(v) = id["size:".len()..].parse::<f64>() {
+                set_size(app, v);
+            }
+        }
         _ => {}
     }
     let _ = app.emit("settings-changed", ());
@@ -184,6 +219,8 @@ fn is_dev() -> bool {
 struct SettingsView {
     always_on_top: bool,
     roam: bool,
+    letters: bool,
+    size: f64,
     autostart: bool,
 }
 
@@ -193,19 +230,119 @@ fn get_settings(app: AppHandle) -> SettingsView {
     SettingsView {
         always_on_top: settings.always_on_top,
         roam: settings.roam,
+        letters: settings.letters,
+        size: settings.size,
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
     }
 }
 
 #[tauri::command]
-fn set_setting(app: AppHandle, key: String, value: bool) {
+fn set_setting(app: AppHandle, key: String, value: serde_json::Value) {
+    let on = value.as_bool().unwrap_or(false);
     match key.as_str() {
-        "always_on_top" => set_on_top(&app, value),
-        "roam" => set_roam(&app, value),
-        "autostart" => set_autostart(&app, value),
+        "always_on_top" => set_on_top(&app, on),
+        "roam" => set_roam(&app, on),
+        "letters" => set_letters(&app, on),
+        "size" => set_size(&app, value.as_f64().unwrap_or(1.0)),
+        "autostart" => set_autostart(&app, on),
         _ => {}
     }
     let _ = app.emit("settings-changed", ());
+}
+
+// ---------------------------------------------------------------------------
+// Surfaces to land on: dropped close above the top edge of a window, she lands
+// right on it. Returns the visible stretches of other apps' window tops
+// (physical px) as [left, top, right]: a top edge only counts where no window
+// in front of it covers it, so one window can give several stretches.
+// ---------------------------------------------------------------------------
+#[cfg(windows)]
+#[tauri::command]
+fn surfaces() -> Vec<[i32; 3]> {
+    use windows_sys::Win32::{
+        Foundation::{BOOL, HWND, LPARAM, RECT},
+        Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS},
+        UI::WindowsAndMessaging::{
+            EnumWindows, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+            IsWindowVisible, GWL_EXSTYLE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+        },
+    };
+
+    // a window on screen, front to back; `surface`: whether its top is one to land on
+    struct Win {
+        r: RECT,
+        surface: bool,
+    }
+
+    unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let out = &mut *(lparam as *mut Vec<Win>);
+        if IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
+            return 1;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == std::process::id() {
+            return 1; // the cat's own windows
+        }
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        if ex & WS_EX_TRANSPARENT != 0 {
+            return 1; // click-through overlays
+        }
+        let mut cloaked = 0u32;
+        DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED as u32, &mut cloaked as *mut u32 as *mut _, 4);
+        if cloaked != 0 {
+            return 1; // on another virtual desktop, or a suspended app
+        }
+        // the visible frame (GetWindowRect includes the invisible resize borders)
+        let mut r: RECT = std::mem::zeroed();
+        let size = std::mem::size_of::<RECT>() as u32;
+        if DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS as u32, &mut r as *mut RECT as *mut _, size) != 0 {
+            GetWindowRect(hwnd, &mut r);
+        }
+        if r.right - r.left < 8 || r.bottom - r.top < 8 {
+            return 1;
+        }
+        // tool windows (tooltips, the taskbar, popups) still cover what's
+        // behind them, but aren't a surface of their own
+        out.push(Win { r, surface: ex & WS_EX_TOOLWINDOW == 0 });
+        1
+    }
+
+    let mut wins: Vec<Win> = Vec::new();
+    unsafe { EnumWindows(Some(collect), &mut wins as *mut Vec<Win> as LPARAM) };
+
+    let mut result = Vec::new();
+    for (i, w) in wins.iter().enumerate() {
+        if !w.surface {
+            continue;
+        }
+        let top = w.r.top;
+        // cut the top edge into the stretches no window in front of it covers
+        let mut spans = vec![(w.r.left, w.r.right)];
+        for f in &wins[..i] {
+            if f.r.top > top || f.r.bottom <= top {
+                continue;
+            }
+            spans = spans
+                .into_iter()
+                .flat_map(|(a, b)| {
+                    if f.r.right <= a || f.r.left >= b {
+                        vec![(a, b)]
+                    } else {
+                        [(a, f.r.left.min(b)), (f.r.right.max(a), b)].into_iter().filter(|(x, y)| y > x).collect()
+                    }
+                })
+                .collect();
+        }
+        result.extend(spans.into_iter().map(|(a, b)| [a, top, b]));
+    }
+    result
+}
+
+#[cfg(not(windows))]
+#[tauri::command]
+fn surfaces() -> Vec<[i32; 3]> {
+    Vec::new()
 }
 
 #[tauri::command]
@@ -220,7 +357,7 @@ fn main() {
             let _ = app.emit("reset-position", ());
         }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
-        .invoke_handler(tauri::generate_handler![show_menu, is_dev, get_settings, set_setting, quit])
+        .invoke_handler(tauri::generate_handler![show_menu, is_dev, get_settings, set_setting, surfaces, quit])
         .on_menu_event(handle_menu_event)
         .setup(|app| {
             // macOS: no Dock icon, the cat is the whole app (unless the dev panel is open).
