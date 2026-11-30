@@ -30,6 +30,7 @@
           c.innerHTML = `<div class="art"></div>${from} → ${to}, ${ms} ms`;
           row.appendChild(c);
           const cat = GadseRig.create(c.firstChild, { state: from });
+          cat.setFangs(true);
           cat.setPace(0);
           cat.setFacing(dir);
           let now = base;

@@ -766,7 +766,7 @@
       arms.sil = armSil;
     }
 
-    return { P, root, dangle, tail, tailTip, body, front, skull, morph, shape: 0, side: 0, neck, legs, limbs, feet, arms, head, earGroup, ears, face, eyes, ticks, fangs, letter, mouth };
+    return { P, root, dangle, tail, tailTip, body, front, skull, morph, shape: 0, side: 0, neck, legs, limbs, feet, arms, head, earGroup, ears, face, eyes, ticks, tickEls: [...ticks.children], fangs, letter, mouth };
   }
 
 
@@ -872,9 +872,10 @@
     const scene = el("g", { transform: "translate(0 16)" }, svg);
     const rigs = {};
     for (const name in POSES) rigs[name] = buildRig(scene, defs, name, id);
-    // lying down, her eyes are drawn here, on top of the blob she becomes
+    // lying down, her eyes, whiskers and fangs are drawn here, on top of the blob she becomes
     const eyeLayer = el("g", { class: "eye-layer", transform: "translate(0 16)", filter: `url(#chalk${id})`, "pointer-events": "none" }, svg);
-    let eyesOf = null; // the rig whose eyes are out here
+    const tickLayer = el("g", { class: "ticks" }, eyeLayer);
+    let carried = null; // the transition whose face is out here: { trans, R, spare }
     // scratch marks on the "glass": a mark grows behind a dragging paw, and
     // fades once the paw lifts off
     const marks = el("g", { class: "marks", transform: "translate(0 16)", filter: `url(#chalk${id})` }, svg);
@@ -1520,50 +1521,99 @@
       requestAnimationFrame(frame);
     }
 
-    // Lying down, the eyes don't fade with the rest of the face (the goo filter
-    // would swallow them): the new pose's eyes ride on top, from where they
-    // were in the old pose to where they are in the new one.
+    // Lying down, her eyes, whiskers and fangs don't fade with the rest of the
+    // face (the goo filter would swallow them): the new pose's ride on top, from
+    // where they were in the old pose to where they are in the new one.
     function carryEyes(tp) {
       const lies = tp && (trans.to === "loaf" || trans.to === "back");
       const to = lies ? rigs[trans.to] : null;
-      if (eyesOf !== to) {
-        for (const R of Object.values(rigs)) for (const E of R.eyes) {
-          const home = R === to ? eyeLayer : R.face;
-          if (E.g.parentNode !== home) home.insertBefore(E.g, home === R.face ? R.ticks : null);
+      if (carried && (!lies || carried.trans !== trans)) {
+        // everything back into its own face, in the order it was
+        const R = carried.R;
+        for (const E of R.eyes) R.face.insertBefore(E.g, R.ticks);
+        for (const tick of R.tickEls) {
+          tick.removeAttribute("transform");
+          for (const line of tick.children) line.style.strokeWidth = "";
+          tick.style.opacity = "";
+          R.ticks.appendChild(tick);
         }
-        eyesOf = to;
-        // the line widths go with the pose
-        eyeLayer.setAttribute("class", `eye-layer${to ? ` rig-${trans.to}` : ""}`);
+        R.face.insertBefore(R.fangs, R.mouth ? R.mouth.g : null);
+        R.fangs.setAttribute("d", fangsPath(R.P.fangs[3]));
+        carried.spare.forEach((s) => s && s.remove());
+        carried = null;
+        eyeLayer.setAttribute("class", "eye-layer");
       }
-      for (const R of Object.values(rigs)) for (const E of R.eyes) {
-        E.g.style.display = lies && R === rigs[trans.from] ? "none" : "";
+      if (lies && !carried) {
+        for (const E of to.eyes) eyeLayer.insertBefore(E.g, tickLayer);
+        for (const tick of to.tickEls) tickLayer.appendChild(tick);
+        eyeLayer.appendChild(to.fangs);
+        // whiskers the new pose doesn't have: the old ones come along, fading
+        const from = rigs[trans.from];
+        const spare = from.tickEls.map((tick, i) => (from.P.ticks[i] ? tickLayer.appendChild(tick.cloneNode(true)) : null));
+        carried = { trans, R: to, spare };
+        // the line widths go with the pose
+        eyeLayer.setAttribute("class", `eye-layer rig-${trans.to}`);
+      }
+      for (const R of Object.values(rigs)) {
+        const gone = lies && R === rigs[trans.from];
+        for (const E of R.eyes) E.g.style.display = gone ? "none" : "";
+        R.ticks.style.display = gone ? "none" : "";
+        if (gone) R.fangs.style.display = "none";
       }
       if (!lies) return;
       const inv = scene.getScreenCTM().inverse();
       const see = (R) => {
         const m = inv.multiply(R.face.getScreenCTM());
         const flip = m.a * m.d - m.b * m.c < 0 ? -1 : 1;
+        const k = R.P.headScale || 1;
+        const on = (x, y) => ({ x: m.a * x + m.c * y + m.e, y: m.b * x + m.d * y + m.f });
         return {
-          flip, rot: Math.atan2(m.b * flip, m.a * flip) / DEG,
+          flip, k, rot: Math.atan2(m.b * flip, m.a * flip) / DEG,
           eyes: R.eyes.map((E) => {
-            const [ex, ey, sx, sy] = E.at, k = R.P.headScale || 1;
-            return { x: m.a * ex + m.c * ey + m.e, y: m.b * ex + m.d * ey + m.f, sx: sx * k * E.r, sy: sy * k * E.r };
+            const [ex, ey, sx, sy] = E.at;
+            return { ...on(ex, ey), sx: sx * k * E.r, sy: sy * k * E.r };
           }),
+          ticks: R.tickAt.map((q) => q && on(...q)),
+          fangs: { ...on(R.fangAt[0], R.fangAt[1]), s: R.fangAt[2] * k },
         };
       };
       const p = frozen.trans != null ? frozen.trans : (t - trans.t0) / trans.dur;
       const A = see(rigs[trans.from]), B = see(to);
       const k = smooth(0.08, 0.62, p);
       const d = ((((B.rot - A.rot) % 360) + 540) % 360) - 180; // the short way round
+      const rot = A.rot + d * k;
+      // mirrored, her left eye is on the other side
+      const was = (i) => (A.flip === B.flip ? i : 1 - i);
       to.eyes.forEach((E, i) => {
-        // mirrored, her left eye is on the other side
-        const a = A.eyes[A.flip === B.flip ? i : 1 - i], b = B.eyes[i];
+        const a = A.eyes[was(i)], b = B.eyes[i];
         E.g.setAttribute(
           "transform",
-          `translate(${f2(lerp(a.x, b.x, k))} ${f2(lerp(a.y, b.y, k))}) rotate(${f2(A.rot + d * k)}) ` +
+          `translate(${f2(lerp(a.x, b.x, k))} ${f2(lerp(a.y, b.y, k))}) rotate(${f2(rot)}) ` +
             `scale(${((B.flip * lerp(a.sx, b.sx, k)) / E.r).toFixed(3)} ${(lerp(a.sy, b.sy, k) / E.r).toFixed(3)})`,
         );
       });
+      // whiskers: the line width goes over softly too (see styles.css)
+      const place = (tick, q, p0, s, flip, width, op) => {
+        tick.setAttribute("transform", `translate(${f2(q.x)} ${f2(q.y)}) rotate(${f2(rot)}) scale(${(flip * s).toFixed(3)} ${s.toFixed(3)}) translate(${-p0[0]} ${-p0[1]})`);
+        for (const line of tick.children) line.style.strokeWidth = (width / s).toFixed(2);
+        tick.style.opacity = op.toFixed(3);
+      };
+      const lineOf = (name) => (name === "loaf" ? 2 : 2.8) * (POSES[name].headScale || 1);
+      const scale = lerp(A.k, B.k, k), width = lerp(lineOf(trans.from), lineOf(trans.to), k);
+      tickLayer.style.opacity = to.ticks.style.opacity;
+      to.tickEls.forEach((tick, i) => {
+        const a = A.ticks[was(i)], b = B.ticks[i];
+        if (b) place(tick, a ? { x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k) } : b, to.P.ticks[i], scale, B.flip, width, a ? 1 : k);
+        const spare = carried.spare[was(i)];
+        if (spare) {
+          if (b) spare.style.display = "none";
+          else place(spare, a, rigs[trans.from].P.ticks[was(i)], A.k, A.flip, width, 1 - smooth(0.1, 0.8, k));
+        }
+      });
+      // fangs
+      const fa = A.fangs, fb = B.fangs, fs = lerp(fa.s, fb.s, k);
+      to.fangs.setAttribute("d", fangsPath(lerp(rigs[trans.from].P.fangs[3], to.P.fangs[3], k)));
+      to.fangs.setAttribute("transform", `translate(${f2(lerp(fa.x, fb.x, k))} ${f2(lerp(fa.y, fb.y, k))}) rotate(${f2(rot)}) scale(${(B.flip * fs).toFixed(3)} ${fs.toFixed(3)})`);
     }
 
     // tail chain points for a pose (scene coords, before any dangle transform)
@@ -2002,6 +2052,13 @@
         E.spark.style.opacity = clamp(cur.spark * (1 - shapeFade), 0, 1).toFixed(3);
       });
 
+      // (where things are in her face: carryEyes needs to know)
+      R.tickAt = P.ticks.map((q, i) => {
+        if (!q) return null;
+        const o = P.ticks[1 - i];
+        return [(o ? lerp(q[0], -o[0], other) : q[0]) + turn * 7, o ? lerp(q[1], o[1], other) : q[1]];
+      });
+      R.fangAt = [P.fangs[0] * V.h + lookX + turn * 9, P.fangs[1] + cur.eyeY * 0.6 + lookY * 0.5, P.fangs[2] * (0.6 + 0.4 * fangs)];
       R.ticks.setAttribute("transform", `translate(${f2(turn * 7)} ${f2(0.3 * squeezeY + 2 * pk)})`);
       R.ticks.style.opacity = (0.85 * (1 - clamp(cur.closed, 0, 1) * 0.4)).toFixed(3);
 
