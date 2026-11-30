@@ -585,7 +585,7 @@
     const gap = (front.l - hind.r) * 0.2;
     // the rump and the chest lean along with the legs below them
     const lean = (x, leg) => x + (leg - x) * 0.3;
-    const rump = [lean(T.rump[0], hind.l) - tail.round * 0.4 + tail.haul, T.rump[1] - tail.round], chest = [lean(T.chest[0], front.r) + 8 * tail.proud, T.chest[1] - 4 * tail.proud];
+    const rump = [lean(T.rump[0], hind.l) - tail.round * 0.4 + tail.haul, T.rump[1] - tail.round - tail.arch * 0.4], chest = [lean(T.chest[0], front.r) + 8 * tail.proud, T.chest[1] - 4 * tail.proud];
     const v = (x, y) => `${f2(x)} ${f2(y)}`;
     return (
       // down the back of the tail, over the rump, into the hind legs
@@ -597,7 +597,7 @@
       `C ${v(front.r + 3, front.yr - 14)}, ${q(chest, 0, 18)}, ${q(chest)} ` +
       `C ${q(chest, 0, -24)}, ${q(T.nape, 22, 0)}, ${q(T.nape)} ` +
       // along the back and up into the tail
-      `C ${q(T.back, tail.haul * 0.8, -tail.haul * 0.3)}, ${on(1, 20)}, ${on(1, 0)} Z`
+      `C ${q(T.back, tail.haul * 0.8, -tail.haul * 0.15 - tail.arch)}, ${on(1, 20)}, ${on(1, 0)} Z`
     );
   }
 
@@ -1786,61 +1786,87 @@
       const away = smooth(0.02, 0.4, -down);
       const pairs = { hind: [], front: [] }; // each leg's edges at the knee
       const trunkPts = []; // what the trunk reaches around
-      // running up, her rump goes along with her hind legs (or it'd stick out
-      // behind them when she gathers them under her): how far, seen on screen
-      const soft = (v) => (v + Math.hypot(v, 12)) / 2 - 2; // (only forward, easing in)
-      const haul = { x: 0, y: 0, run: up01 * clamp(cur.run, 0, 1) };
+      // straight up she's a very slight pear, with a hint of a waist and haunches
+      // (the trunk lets go of the chest, which is narrower then)
+      const pear = 0.12 * rear, chestPts = [];
+      // Running up, nothing moves in step with the feet: the hips come a little
+      // after them, then the rump, then the root of the tail, and the spine
+      // arches as she gathers her hind legs under her and stretches as she
+      // pushes off. gather(late): how far they're gathered (0..1), that much later
+      const hips = { x: 0, y: 0, roll: 0, front: 0, tail: 0 };
+      const haul = { x: 0, y: 0, tx: 0, ty: 0, arch: 0, run: up01 * clamp(cur.run, 0, 1) };
+      const gather = (late) => 0.5 - 0.5 * Math.cos(walkPhase + 0.6 - late);
       if (G) {
         const rk = clamp(cur.run, 0, 1);
         const stride = strideNow(), stepUp = lerp(P.step, P.runStep, rk);
         // walking up or down the screen the feet step along the path (so they
         // don't skate): this much of a step goes down, and sideways
         const across = Math.sqrt(1 - down * down) * Math.min(1, V.c / leanC(down));
+        if (haul.run) {
+          const by = haul.run * G.m;
+          haul.x = 14 * by * gather(0.35) * across;
+          haul.y = 6 * by * gather(0.35) * down;
+          haul.tx = 11 * by * gather(0.75) * across;
+          haul.ty = 6 * by * gather(0.75) * down;
+          haul.arch = by * (9 * gather(0.2) - 3);
+        }
+        if (rear) {
+          // from behind: low in the back, the hips swaying over the hind leg
+          // she's standing on, the shoulders over the front one, the tail after
+          const by = rear * G.m * (1 - 0.5 * rk);
+          hips.y = 10 * rear * (1 - rk);
+          hips.x = -4.5 * by * V.dir * Math.sin(walkPhase - 0.25);
+          hips.roll = -3 * by * V.dir * Math.sin(walkPhase - 0.1);
+          hips.front = -2.2 * by * V.dir * Math.sin(walkPhase + Math.PI / 2 - 0.25);
+          hips.tail = -6 * by * V.dir * Math.sin(walkPhase - 1);
+        }
         P.legs.forEach((L, i) => {
           // (facing left it's her other legs that are near us: each leg on
           // screen keeps its own step all the way round)
           const S = V.dir > 0 ? L : P.legs[(i + 2) % 4];
-          const a = walkPhase + lerp(S.phase, S.gallop, rk) * 2 * Math.PI;
+          // (running up, the left and right legs are less alike)
+          const a = walkPhase + lerp(S.phase, S.gallop + (S.far ? 0.06 * haul.run * (1 - rear) : 0), rk) * 2 * Math.PI;
           const lift = Math.max(0, Math.sin(a));
           // the foot swings forward a bit faster than it pushes back
-          const swing = -stride * Math.cos(a + 0.35 * Math.sin(a)) * G.m;
+          const swingAt = (b) => -stride * Math.cos(b + 0.35 * Math.sin(b)) * G.m;
+          const swing = swingAt(a), hipSwing = haul.run ? lerp(swing, swingAt(a - 0.45), haul.run) : swing;
           const fx = L.x + swing;
           // galloping up or down the screen the hips go along with a long step
           // (or the legs would lie flat)
-          const ride = 0.6 * rk * smooth(0, 0.3, steep);
+          const ride = 0.6 * rk * smooth(0, 0.3, steep) * (1 - 0.4 * rear);
           const up = (1 - ride) * stepUp * lift * lift * (3 - 2 * lift) * Math.max(G.lift, 0.9 * V.s);
           // the hip/shoulder rides with the body and rolls up with its leg
           // (from the front left and right are alike, the hind feet further away)
           const far = lerp(L.far ? 1 : 0, 0.5, V.s), behind = L.hind ? 5 * V.s * (1 - Math.min(1, 2 * Math.abs(down))) : 0;
-          const hipY = flat(P.hip) - 4 * far * flatK + bob + G.dy(L.x) * V.c - up * 0.15 + ride * swing * down;
+          // (from behind to the right)
+          const z = (L.far ? 1 : -1) * (L.hind ? 20 : 17 - 7 * rear) * V.s * (1 - 2 * away), tuck = L.hind ? lerp(14 * V.s * V.c, -9 * (1 - rear) * V.c, up01) : 0;
+          const hipY = flat(P.hip) - 4 * far * flatK + bob + G.dy(L.x) * V.c - up * 0.15 + ride * hipSwing * down + (L.hind ? 0.8 * hips.y - Math.sign(z) * hips.roll : 0);
           const footY = ground - 8 - 3 * far * V.c - behind - up + swing * down;
           // soft knees: hind legs bend back, front legs forward, more when lifted
-          const bend = (L.hind ? -1 : 1) * (2 + 3.5 * lift * G.m);
+          const fold = haul.run * G.m * (0.5 + 0.5 * Math.sin(a - 0.2)); // knees fold as the foot comes forward
+          const bend = (L.hind ? -1 : 1) * (2 + 3.5 * lift * G.m + (L.hind ? 7 : 3) * fold);
           const kx = (L.x + fx) / 2 + bend;
           const ky = (hipY + footY) / 2;
           // a stubby drumstick: wide where it meets the body, a round foot
           const { near: wn, far: wf } = P.legWidth;
-          const wt = lerp(lerp(wn[0], wf[0], far) * (1 - 0.3 * V.s), lerp(wn[1], wf[1], far) + 3 + 16 * ride, tilt01), wb = lerp(wn[1], wf[1], far);
+          const wt = lerp(lerp(wn[0], wf[0], far) * (1 - 0.3 * V.s), lerp(wn[1], wf[1], far) + 3 + 16 * ride + (L.hind ? 4 * rear : 0), tilt01), wb = lerp(wn[1], wf[1], far);
           const wm = (wt + wb) / 2, r = wb / 2;
           // where it's seen; her near side comes around to the left
           // (the hips stay tucked inside her body)
-          // (from behind to the right)
-          const z = (L.far ? 1 : -1) * (L.hind ? 20 : 17) * V.s * (1 - 2 * away), tuck = L.hind ? lerp(14 * V.s * V.c, -9 * (1 - rear) * V.c, up01) : 0;
-          const tx = turned(L.x) + ride * swing * across + z * lerp(0.6, 0.9, tilt01) + tuck * (1 - tilt01), tf = turned(L.x) + swing * across + z + Math.min(0, tuck);
-          const tk = turned(L.x + bend) + swing * across * (0.5 + ride / 2) + z * lerp(0.85, 0.95, tilt01) + tuck * 0.6 * (1 - tilt01);
+          // (going up the front legs are right at the front of her body, or her
+          // chest would look like a long neck)
+          const Lx = L.x + (L.hind ? 0 : 14 * up01 * (1 - 0.5 * rear));
+          const tx = turned(Lx) + (L.hind ? hips.x : hips.front) + ride * hipSwing * across + z * lerp(0.6, 0.9, tilt01) + tuck * (1 - tilt01), tf = turned(Lx) + swing * across + z + Math.min(0, tuck);
+          const tk = turned(Lx + bend) + (L.hind ? hips.x : hips.front) * 0.5 + swing * across * 0.5 + hipSwing * across * (ride / 2) + z * lerp(0.85, 0.95, tilt01) + tuck * 0.6 * (1 - tilt01);
           // from above her far feet are further up the screen
-          if (L.hind) {
-            haul.x += 0.5 * haul.run * soft(swing + 4) * across;
-            haul.y += 0.25 * haul.run * soft(swing + 4) * down;
-          }
-          const at = plane(L.x), off = (L.far ? -9 : 0) * Math.abs(down) * V.c;
+          const at = plane(Lx), off = (L.far ? -9 : 0) * Math.abs(down) * V.c;
           R.legs[i].setAttribute(
             "d",
             `M${f2(tx - wt / 2)} ${f2(hipY + at + off / 2)} Q${f2(tk - wm / 2)} ${f2(ky + at + off / 2)} ${f2(tf - r)} ${f2(footY + at + off)} ` +
               `A${f2(r)} ${f2(r)} 0 0 0 ${f2(tf + r)} ${f2(footY + at + off)} ` +
               `Q${f2(tk + wm / 2)} ${f2(ky + at + off / 2)} ${f2(tx + wt / 2)} ${f2(hipY + at + off / 2)} Z`,
           );
-          for (const sd of [-1, 1]) trunkPts.push([tx + (sd * wt) / 2.3 + (tk - tx) * ride * 0.5, lerp(hipY, ky, ride * 0.5) + at + off / 2]);
+          if (L.hind || rear < 0.99) for (const sd of [-1, 1]) (L.hind ? trunkPts : chestPts).push([tx + (sd * wt) / 2.3 + (tk - tx) * ride * 0.5 * (1 - rear), lerp(hipY, ky, ride * 0.5 * (1 - rear)) + at + off / 2]);
           const u = 0.6, along = (a, b, c) => (1 - u) ** 2 * a + 2 * u * (1 - u) * b + u * u * c;
           pairs[L.hind ? "hind" : "front"].push({
             // (the same as seen on screen)
@@ -1922,17 +1948,17 @@
       const shorter = V.s > 0 || steep ? `translate(120 0) matrix(${V.c.toFixed(4)} ${tip.toFixed(4)} 0 ${flatK.toFixed(4)} 0 ${f2(flat(0))}) translate(-120 0)` : "";
       if (P.front) R.front.forEach((e, i) => {
         const [fx, fy, rx, ry] = P.front[i];
-        const cy = flat(fy) + bob + plane(fx) + (G ? G.dy(fx) * V.c : 0) + (i ? 0 : haul.y);
-        const cx = turned(fx) + (i ? 0 : haul.x);
+        const cy = flat(fy) + bob + plane(fx) + (G ? G.dy(fx) * V.c : 0) + (i ? 0 : haul.y + hips.y);
+        const cx = turned(fx) + (i ? hips.front : haul.x + hips.x);
         e.setAttribute("cx", f2(cx));
         e.setAttribute("cy", f2(cy));
         // (walking up or down her rump is tucked in, narrower than her chest)
-        const [ex, ey] = [(rx - (i ? 0 : down > 0 ? 9 : 5 + 5 * haul.run) * steep) * V.s, lerp(ry, P.hip - fy + 6 * rear, tilt01) * flatK * Math.sqrt(V.s)];
+        const [ex, ey] = [(rx - (i ? 0 : down > 0 ? 9 : 5 + 5 * haul.run) * steep + (i ? -2 : 3 - 3 * haul.run) * rear) * V.s, (G ? lerp(ry, P.hip - fy + 6 * rear, tilt01) * flatK : ry) * Math.sqrt(V.s)];
         e.setAttribute("rx", f2(ex));
         e.setAttribute("ry", f2(ey));
         if (R.trunk) for (let k = 0; k < 16; k++) {
           const n = (k / 16) * 2 * Math.PI;
-          trunkPts.push([cx + ex * Math.cos(n), cy + ey * Math.sin(n)]);
+          (i ? chestPts : trunkPts).push([cx + ex * Math.cos(n), cy + ey * Math.sin(n)]);
         }
       });
       if (G) R.body.setAttribute("transform", shorter);
@@ -1948,8 +1974,8 @@
         const trail = V.dir * clamp(sp.tailFace.x / 0.09, -1, 1);
         const out = lerp(V.tail, (down < 0 ? 0.75 : 0.5) * trail, Math.abs(down));
         q[0] = turned(side[0][0]) + (q[0] - side[0][0]) * lerp(V.c, out, smooth(0, 0.6, i / (pts.length - 1)));
-        q[0] += haul.x * 0.9;
-        q[1] += haul.y + plane(lerp(side[0][0], side[i][0], 0.35)) + flat(side[0][1]) - side[0][1] + 10 * rear;
+        q[0] += haul.tx + lerp(hips.x, hips.tail, i / (pts.length - 1));
+        q[1] += haul.ty + hips.y * 0.8 + plane(lerp(side[0][0], side[i][0], 0.35)) + flat(side[0][1]) - side[0][1] + 10 * rear;
         // (from behind, off to the side, or it'd be lost against her back)
         q[0] -= trail * (26 + 34 * cur.chest) * Math.max(0, -down) * (i / (pts.length - 1));
       });
@@ -1965,6 +1991,9 @@
       if (R.trunk) {
         // (it reaches the root of the tail, so that grows out of it)
         for (const j of up01 > 0 ? [0] : [0, 1, 2]) for (const sd of [-1, 1]) trunkPts.push([pts[j][0] + sd * 5, pts[j][1] + 2]);
+        const n0 = trunkPts.length;
+        const mx = trunkPts.reduce((v, q) => v + q[0], 0) / n0, my = trunkPts.reduce((v, q) => v + q[1], 0) / n0;
+        for (const q of chestPts) trunkPts.push([lerp(q[0], mx, pear), lerp(q[1], my, pear)]);
         R.trunk.setAttribute("d", Math.abs(down) > 0.01 ? hullPath(trunkPts) : "");
       }
       if (G) {
@@ -1992,8 +2021,8 @@
           const X = (px - 120) * (1 + 0.6 * G.squash), Y = (py - 205) * (1 - G.squash) + 35;
           return [120 + X * c - Y * n, 170 + X * n + Y * c + bob];
         };
-        if (haul.x) { p[0] += (haul.x * 0.9) / Math.max(V.c, 0.3); p[1] += haul.y / flatK; }
-        const tailRoot = { p, d: [(p1[0] - p0[0]) / l, (p1[1] - p0[1]) / l], w: widths[3], proud: cur.chest, round: 5 * up01 * (1 - haul.run), haul: haul.x / Math.max(V.c, 0.3) };
+        if (haul.run || rear) { p[0] += (haul.tx + hips.x) / Math.max(V.c, 0.3); p[1] += (haul.ty + hips.y * 0.8) / flatK; }
+        const tailRoot = { p, d: [(p1[0] - p0[0]) / l, (p1[1] - p0[1]) / l], w: widths[3], proud: cur.chest, round: 5 * up01 * (1 - 0.6 * haul.run), arch: haul.arch, haul: haul.x / Math.max(V.c, 0.3) };
         R.body.setAttribute("d", walkTorso(P, tailRoot, pair(pairs.hind), pair(pairs.front), at));
       }
       R.tailTip.setAttribute("r", f2(w2 / 2));
@@ -2031,12 +2060,12 @@
       const counter = sit ? -sp.swing.x * (0.6 - 0.8 * sag) : 0;
       const sk = R.arms ? clamp(cur.scratch, 0, 1) : 0;
       // her head leans a little toward the paw that's pulling
-      const tilt = ((cur.tilt + idleTilt + wiggleTilt) * V.h + lookX * 0.5) * P.tiltScale + counter + (G ? (G.roll + G.pitch * 0.5) * V.h : 0) + sk * 2.5 * scr.lean + (P.yawn ? P.yawn.roll * Y.tilt : 0);
+      const tilt = ((cur.tilt + idleTilt + wiggleTilt) * V.h + lookX * 0.5) * P.tiltScale + counter + (G ? (G.roll + G.pitch * 0.5) * V.h - 0.45 * hips.x : 0) + sk * 2.5 * scr.lean + (P.yawn ? P.yawn.roll * Y.tilt : 0);
       // crouching, the head stays locked on its target
       const steady = P.coils ? (ground - P.neck[1]) * Math.tan(skew * DEG) : 0;
-      const hx = steady + (G ? G.sway * V.c : 0) + (cur.hx * V.c + lookX * 0.4 + drift * 0.8 * Math.sin(t * 0.29) * V.c) * (sit ? 1 : 0.4);
+      const hx = steady - 0.35 * hips.x + (G ? G.sway * V.c : 0) + (cur.hx * V.c + lookX * 0.4 + drift * 0.8 * Math.sin(t * 0.29) * V.c) * (sit ? 1 : 0.4);
       // (toward us she's a little closer: the head a touch bigger and lower)
-      const nod = (G ? G.nod + G.dy(P.neck[0]) * 0.8 * V.c : 0) + 4 * V.s * (1 - 2 * away) + plane(P.neck[0]) + 10 * Math.max(0, -down) + flat(P.neck[1]) - P.neck[1];
+      const nod = (G ? G.nod + G.dy(P.neck[0]) * 0.8 * V.c : 0) + 4 * V.s * (1 - 2 * away) + plane(P.neck[0]) + 18 * Math.max(0, -down) + flat(P.neck[1]) - P.neck[1];
       const neckX = V.s > 0 ? turned(P.neck[0]) : P.neck[0];
       const headScale = (P.headScale || 1) * (1 + 0.05 * V.s * (1 - 2 * away));
       const yawnUp = P.yawn ? P.yawn.lift * Y.lift : 0; // chin up
@@ -2061,7 +2090,7 @@
           const pts = [];
           for (let k = 0; k < 20; k++) {
             const n = (k / 20) * 2 * Math.PI, cs = Math.cos(n), sn = Math.sin(n);
-            pts.push([turned(cx) + lerp(30, rx, V.s) * cs * 0.9 * up01, cy + 24 * sn * up01 - 4], [hx0 + (30 + 8 * rear) * cs * up01 - 10 * V.c * up01, hy0 + 8 + 24 * sn * up01]);
+            pts.push([turned(cx) + lerp(30, rx, V.s) * cs * (0.9 - 0.16 * pear) * up01, cy + 24 * sn * up01 - 4], [hx0 + (30 + 6 * rear) * cs * up01 - 10 * V.c * up01, hy0 + 8 + 24 * sn * up01]);
           }
           R.nape.setAttribute("d", hullPath(pts));
         }
