@@ -41,6 +41,9 @@ body {
 .cat .rig-loaf .ring-outer { stroke-width: 4; }
 .cat .rig-loaf .line { stroke-width: 3.6; }
 .cat .rig-loaf .ticks path, .cat .rig-loaf .spark path { stroke-width: 2; }
+/* crouching: the head is drawn smaller */
+.cat .rig-crouch .ring-outer { stroke-width: 6.6; }
+.cat .rig-crouch .line { stroke-width: 6; }
 .cat .ring-inner { display: none; }
 .cat .lid { fill: var(--ink); }
 .cat .line { fill: none; stroke: #e6e3dd; stroke-width: 5; stroke-linecap: round; }

@@ -66,6 +66,17 @@
     <div class="box btns" id="states-walk"></div>
     <div class="muted">Sends her on a walk in that style (even when roaming is off).</div>
 
+    <h2>Chase and play</h2>
+    <div class="box btns">
+      <button data-cmd="notice">Walk, stop and look</button>
+      <button data-cmd="walk:walk-run">Playful run</button>
+      <button data-cmd="chase">Chase</button>
+      <button data-cmd="chase:back">… ends on her back</button>
+      <button data-cmd="chase:stand">… stops and looks</button>
+      <button data-cmd="chase:sit">… sits down</button>
+    </div>
+    <div class="box btns" id="states-play" style="margin-top: 6px"></div>
+
     <h2>Actions</h2>
     <div class="box btns">
       <button data-cmd="wake">Wake up</button>
@@ -117,7 +128,7 @@
           b.textContent = n.replace(/^(sit|lie|walk)-/, ""); // the section already says sitting / lying / walking
           b.dataset.cmd = `state:${n}`;
           b.dataset.state = n;
-          const section = n.startsWith("lie") || n.startsWith("sleep") ? "states-lie" : n.startsWith("walk") ? "states-walk" : "states-sit";
+          const section = n.startsWith("lie") || n.startsWith("sleep") ? "states-lie" : n.startsWith("walk") ? "states-walk" : /^(focus|stand|back)/.test(n) ? "states-play" : "states-sit";
           $(section).appendChild(b);
         }
         statesBuilt = true;
@@ -163,7 +174,7 @@
         if (!statesBuilt && s.states) buildStates(s.states);
         $("s-pose").textContent = s.pose;
         $("s-statename").textContent = s.state;
-        $("s-state").textContent = [s.held && "held", s.walking && "walking", s.outing && `outing: ${s.outing}`, s.letter && { mouth: "letter in her mouth", floor: "letter on the floor", open: "note open" }[s.letter], s.sleeping && "sleeping", s.paused && "brain paused"].filter(Boolean).join(", ") || "awake";
+        $("s-state").textContent = [s.held && "held", s.walking && "walking", s.chase, s.outing && `outing: ${s.outing}`, s.letter && { mouth: "letter in her mouth", floor: "letter on the floor", open: "note open" }[s.letter], s.sleeping && "sleeping", s.paused && "brain paused"].filter(Boolean).join(", ") || "awake";
         $("s-next").textContent = s.paused ? "paused" : `${Math.max(0, s.next).toFixed(1)} s`;
         for (const k of ["energy", "affection"]) {
           $(`s-${k}`).textContent = `${Math.round(s[k] * 100)}%`;

@@ -24,9 +24,14 @@ let lockedUntil = 0; // an interaction owns the cat until…
 let wakeGraceUntil = 0; // don't get sleepy right after waking up
 let lastState = "sit";
 const lying = () => cat.pose === "loaf";
+const onBack = () => cat.pose === "back";
 
 // switch to a state (see STATES in cat.js; it also brings the pose along)
 function feel(name, ms, overrides) {
+  // rolling onto her back from sitting: either way round (lying, her head is
+  // on the right; after a run she keeps facing the way she ran)
+  if (name === "back-play" && cat.pose === "sit") cat.setFacing(Math.random() < 0.5 ? -1 : 1);
+  else if (name === "back-play" && lying()) cat.setFacing(1);
   cat.setState(name, overrides);
   lastState = name;
   stateUntil = Date.now() + ms;
@@ -41,6 +46,8 @@ function chooseState() {
         "lie-content": affection > 0.5 ? 2 : 0.6,
         "lie-watch": energy > 0.5 ? 1.5 : 0.4,
         "lie-tired": energy < 0.5 ? 2.5 : 0.2,
+        // rolls over and plays
+        "back-play": energy > 0.35 ? 0.4 + 0.4 * affection : 0,
       }
     : {
         sit: 3,
@@ -50,6 +57,7 @@ function chooseState() {
         "sit-sad": affection < 0.3 ? 3 : 0,
         // wants attention: scratches at the inside of the screen
         "sit-scratch": energy > 0.4 ? (affection < 0.4 ? 1.6 : 0.25) : 0,
+        "back-play": energy > 0.45 ? 0.3 + 0.5 * affection : 0,
       };
   if (lastState !== "sit" && lastState !== "lie") w[lastState] = 0; // no repeats (except calm)
   const total = Object.values(w).reduce((a, b) => a + b, 0);
@@ -66,7 +74,7 @@ function brainTick() {
   if (!brainPaused) fangTick();
   // animation frames can pause while the window is hidden: don't stay stuck mid-walk
   if (walk && performance.now() - walk.last > 3000) stopWalk();
-  if (held || brainPaused || walk || walkStarting || outing || now < lockedUntil) return;
+  if (held || brainPaused || walk || walkStarting || chase || outing || now < lockedUntil) return;
 
   if (sleeping) {
     if (mood.energy >= 1) wakeUp(false);
@@ -86,6 +94,15 @@ function brainTick() {
     return feel("sit", rand(4000, 8000), { drift: 0.3, ...look });
   }
 
+  // done playing on her back: sits up, or rolls over and stays lying
+  if (onBack()) return feel(Math.random() < 0.6 ? "sit" : mood.affection > 0.5 ? "lie-content" : "lie", rand(4000, 8000));
+
+  // has looked long enough: walks on, or does something else
+  if (strollOn) {
+    if (cat.pose === "stand") return void walkOn();
+    strollOn = null;
+  }
+
   const sleepy = now > wakeGraceUntil;
   if (lying() && mood.energy < 0.28 && sleepy) return fallAsleep();
   if (!lying() && mood.energy < 0.42 && sleepy && Math.random() < 0.5) return feel("lie-tired", rand(6000, 10000));
@@ -95,6 +112,13 @@ function brainTick() {
   if (roam && lettersAllowed && mood.energy > 0.5 && now - lastOuting > OUTING_GAP && Math.random() < 0.05) {
     startOuting();
     return;
+  }
+  // feeling lively, she sometimes spots something and chases after it, or
+  // just dashes about because she feels like it
+  if (roam && mood.energy > 0.55) {
+    const r = Math.random();
+    if (r < 0.03 + 0.05 * mood.energy) return void startChase();
+    if (r < 0.06 + 0.12 * mood.energy) return void startRun();
   }
   // with energy to spare she sometimes goes for a little stroll
   if (roam && mood.energy > 0.45 && Math.random() < 0.12 + 0.2 * mood.energy) return startWalk();
@@ -183,6 +207,10 @@ async function walkBounds() {
 const WALKS = {
   walk: { speed: 1 },
   "walk-proud": { speed: 1.15 },
+  // a playful dash (px/s; startRun)
+  "walk-run": { pxs: 200, wait: 330, speedUp: 320, slowDown: 70 },
+  // off at once, and a long way to slow down (startChase)
+  "walk-chase": { pxs: 235, wait: 140, speedUp: 260, slowDown: 80 },
 };
 function chooseWalk() {
   const { energy, affection } = mood;
@@ -190,8 +218,10 @@ function chooseWalk() {
   return "walk";
 }
 
-async function startWalk(style) {
-  if (walk || walkStarting) return;
+async function startWalk(style, notice) {
+  if (style === "walk-chase") return startChase();
+  if (style === "walk-run") return startRun();
+  if (walk || walkStarting || chase) return;
   walkStarting = true;
   try {
     const b = await walkBounds();
@@ -205,7 +235,39 @@ async function startWalk(style) {
     const dist = Math.min(dir > 0 ? roomR : roomL, rand(110, 420) * size);
     if (dist < 30 * size) return;
     leaveMarks();
-    beginWalk(x, mover.y, x + dir * dist, WALKS[style] ? style : chooseWalk());
+    const kind = WALKS[style] ? style : chooseWalk();
+    const toX = x + dir * dist;
+    // now and then something catches her attention on the way
+    if (notice || (dist > 90 * size && Math.random() < 0.25)) {
+      beginWalk(x, mover.y, x + dir * dist * rand(0.35, 0.7), kind, () => {
+        strollOn = Math.random() < 0.65 ? { toX, kind } : null;
+        takeNotice();
+      });
+    } else beginWalk(x, mover.y, toX, kind);
+  } finally {
+    walkStarting = false;
+  }
+}
+
+// Something catches her attention: she stops and stands there for a while,
+// ears up, looking. On a stroll she may walk on afterwards (strollOn).
+let strollOn = null; // { toX, kind }
+function takeNotice() {
+  feel("stand", rand(4500, 10000), { lookX: rand(-1.5, 2), lookY: rand(-3, 1), earL: -9, earR: -9, saccade: 0.4 });
+}
+
+async function walkOn() {
+  const s = strollOn;
+  strollOn = null;
+  if (!s || walk || walkStarting) return;
+  walkStarting = true;
+  try {
+    const b = await walkBounds();
+    await mover.begin();
+    if (!b || held || press || drag || cat.pose !== "stand") return;
+    const x = clamp(mover.x, b.min, b.max), toX = clamp(s.toX, b.min, b.max);
+    if (Math.abs(toX - x) < 30 * size) return;
+    beginWalk(x, mover.y, toX, s.kind);
   } finally {
     walkStarting = false;
   }
@@ -213,10 +275,16 @@ async function startWalk(style) {
 
 // set off from x to toX in this walking style; onArrive (optional) decides
 // what she does when she gets there (otherwise she sits down)
-function beginWalk(x, y, toX, kind, onArrive) {
+function beginWalk(x, y, toX, kind, onArrive, running) {
   const now = performance.now();
   const dir = toX > x ? 1 : -1;
-  walk = { dir, x, y, toX, speed: (28 + 18 * mood.energy) * WALKS[kind].speed, t0: now, last: now, onArrive };
+  const W = WALKS[kind];
+  walk = {
+    dir, x, y, toX, t0: now, last: now, onArrive,
+    speed: W.pxs || (28 + 18 * mood.energy) * W.speed,
+    wait: running ? 60 : (W.wait ?? 550), // (already running: just turning around)
+    speedUp: W.speedUp || 400, slowDown: W.slowDown || 25,
+  };
   cat.setPace(0);
   cat.setFacing(dir);
   feel(kind, 1e9);
@@ -230,7 +298,7 @@ function walkStep(now) {
   w.last = now;
   // first she gets up onto all fours (the pose change), then she sets off
   // and slows down for the last few steps
-  const ramp = clamp((now - w.t0 - 550) / 400, 0, 1) * clamp(Math.abs(w.toX - w.x) / (25 * size), 0.35, 1);
+  const ramp = clamp((now - w.t0 - w.wait) / w.speedUp, 0, 1) * clamp(Math.abs(w.toX - w.x) / (w.slowDown * size), 0.35, 1);
   w.x += w.dir * w.speed * size * ramp * dt;
   cat.setPace(w.speed * ramp);
   const arrived = w.dir > 0 ? w.x >= w.toX : w.x <= w.toX;
@@ -253,12 +321,126 @@ function walkStep(now) {
 // stop right where she is (and sit down); returns whether she was walking.
 // Interrupts an outing too: she comes back into view and sits down there.
 function stopWalk() {
-  if (!walk && !outing) return false;
+  strollOn = null;
+  if (!walk && !outing && !chase) return false;
   walk = null;
+  endChase();
   cat.setPace(0);
   if (outing) cancelOuting();
   feel("sit", rand(3000, 6000));
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// Chasing: she spots something, crouches and stares at it, sinks lower, and
+// off she runs. How it ends: she flops over and plays on her back,
+// changes her mind, pulls up short and just stands there for a while, or
+// simply sits down. Now and then she changes her mind before even running.
+// Interrupted like a walk (stopWalk).
+// ---------------------------------------------------------------------------
+let chase = null; // { phase: "focus" | "run", ending, timer }
+
+function endChase() {
+  if (!chase) return;
+  clearTimeout(chase.timer);
+  chase = null;
+}
+
+function chooseEnding() {
+  const r = Math.random();
+  return r < 0.4 ? "back" : r < 0.75 ? "stand" : "sit";
+}
+
+// ending (optional): "back" | "stand" | "sit"
+async function startChase(ending) {
+  if (walk || walkStarting || chase || outing || cat.letterAt) return false;
+  walkStarting = true;
+  try {
+    const b = await walkBounds();
+    await mover.begin();
+    // things may have changed while we were asking
+    if (!b || held || press || drag || sleeping || lying()) return false;
+    const x = clamp(mover.x, b.min, b.max), y = mover.y;
+    const roomL = x - b.min, roomR = b.max - x;
+    // a run needs a bit of room; the more there is, the likelier that way
+    const least = 150 * size;
+    const wl = roomL > least ? roomL : 0, wr = roomR > least ? roomR : 0;
+    if (wl + wr === 0) return false;
+    const dir = Math.random() * (wl + wr) < wr ? 1 : -1;
+    const end = ending || chooseEnding();
+    // pulling up short comes sooner than running all the way
+    const far = end === "stand" ? rand(150, 360) : rand(240, 700);
+    const toX = x + dir * Math.min(dir > 0 ? roomR : roomL, far * size);
+    const gone = !ending && Math.random() < 0.12; // not worth it after all
+
+    const c = (chase = { phase: "focus", ending: end, timer: 0 });
+    const next = (ms, fn) => { c.timer = setTimeout(() => { if (chase === c) fn(); }, ms); };
+    leaveMarks();
+    cat.setFacing(dir);
+    feel("focus", 1e9, { haunch: 0 }); // quite still, staring
+    next(rand(1400, 2800), () => {
+      if (gone) return arrive("stand");
+      feel("focus", 1e9, { haunch: 1 }); // she sinks lower, gathering herself…
+      next(rand(1000, 1700), () => {
+        c.phase = "run"; // …and off she goes
+        mood.energy = clamp01(mood.energy - 0.02);
+        beginWalk(x, y, toX, "walk-chase", () => { cat.skid(); arrive(end); });
+      });
+    });
+    return true;
+  } finally {
+    walkStarting = false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// A playful run: no focus, no target, she just feels like it. One dash, or a
+// few back and forth, then whatever comes next.
+// ---------------------------------------------------------------------------
+async function startRun() {
+  if (walk || walkStarting || chase || outing || cat.letterAt) return false;
+  walkStarting = true;
+  try {
+    const b = await walkBounds();
+    await mover.begin();
+    if (!b || held || press || drag || sleeping || lying()) return false;
+    const x = clamp(mover.x, b.min, b.max), y = mover.y;
+    const least = 130 * size;
+    const wl = x - b.min > least ? x - b.min : 0, wr = b.max - x > least ? b.max - x : 0;
+    if (wl + wr === 0) return false;
+    let dir = Math.random() * (wl + wr) < wr ? 1 : -1;
+    let dashes = Math.random() < 0.5 ? 1 : Math.random() < 0.65 ? 2 : 3;
+    const dash = (from, first) => {
+      const room = dir > 0 ? b.max - from : from - b.min;
+      const toX = from + dir * Math.min(room, rand(180, 560) * size);
+      beginWalk(from, y, toX, "walk-run", () => {
+        // turns on the spot and runs back, if there's anywhere to go
+        const behind = dir > 0 ? toX - b.min : b.max - toX;
+        if (--dashes > 0 && behind > least) {
+          dir = -dir;
+          return dash(toX, false);
+        }
+        const r = Math.random();
+        if (r < 0.3) cat.skid(0.25);
+        if (r < 0.2) arrive("back");
+        else if (r < 0.45) arrive("stand");
+        else arrive("sit");
+      }, !first);
+    };
+    leaveMarks();
+    mood.energy = clamp01(mood.energy - 0.015);
+    dash(x, true);
+    return true;
+  } finally {
+    walkStarting = false;
+  }
+}
+
+function arrive(end) {
+  endChase();
+  if (end === "back") feel("back-play", rand(8000, 16000));
+  else if (end === "stand") takeNotice();
+  else feel(Math.random() < 0.5 ? "sit-playful" : "sit", rand(4000, 8000));
 }
 
 // ---------------------------------------------------------------------------
@@ -303,7 +485,7 @@ function setAway(away) {
 }
 
 async function startOuting() {
-  if (walk || walkStarting || outing) return false;
+  if (walk || walkStarting || chase || outing) return false;
   walkStarting = true;
   try {
     const b = await walkBounds();
@@ -432,6 +614,7 @@ async function returnNow() {
     return comeBack();
   }
   const b = await walkBounds();
+  endChase();
   if (walk) { walk = null; cat.setPace(0); }
   await mover.begin();
   if (!b || held) return;
@@ -449,7 +632,7 @@ async function returnNow() {
 
 // dev: sit right here with the letter in her mouth
 function holdLetter() {
-  if (walk || outing) stopWalk();
+  if (walk || outing || chase) stopWalk();
   sleeping = false;
   cat.clearLetter();
   cat.setLetter(true);
@@ -512,7 +695,7 @@ function leaveMarks() {
 let lastYawn = 0;
 function tryYawn(force) {
   const now = Date.now();
-  if (!force && (held || walk || walkStarting || sleeping || now - lastYawn < 20_000)) return false;
+  if (!force && (held || walk || walkStarting || chase || sleeping || now - lastYawn < 20_000)) return false;
   if (!cat.yawn()) return false;
   lastYawn = now;
   stateUntil = Math.max(stateUntil, now + 3200);
@@ -574,8 +757,13 @@ function pet(clientX) {
   // a letter in her mouth: she drops it for you; a note open: it's closed
   if (cat.letterAt === "mouth") return dropLetter(side);
   if (cat.letterAt === "open") return closeLetter();
-  feel(lying() ? "lie-petted" : "sit-petted", 1900, { tilt: 10 * side });
-  lockedUntil = Date.now() + 1900;
+  // on her back she stays on her back; standing, she lies down for it
+  const standing = cat.pose === "stand";
+  const petted = lying() || standing ? "lie-petted" : onBack() ? "back-petted" : "sit-petted";
+  const ms = standing ? 3000 : 1900; // (lying down takes a moment)
+  feel(petted, ms, { tilt: (onBack() ? 5 : 10) * side });
+  lockedUntil = Date.now() + ms;
+  if (standing) setTimeout(() => { if (lying() && !held && !sleeping && cat.state === "lie-petted") feel("lie-content", rand(6000, 10000)); }, ms);
   cat.bump(0.6);
   const n = Math.random() < 0.5 ? 1 : 2;
   for (let i = 0; i < n; i++) cat.heart(side, i * rand(0.15, 0.3));
@@ -915,6 +1103,7 @@ function devCommand(cmd) {
   switch (kind) {
     case "state":
       // a walking state sends her on a real walk (even when roaming is off)
+      if (arg === "walk-chase") return devCommand("chase");
       if (arg.startsWith("walk")) return devCommand(`walk:${arg}`);
       hold();
       sleeping = arg.startsWith("sleep");
@@ -956,12 +1145,23 @@ function devCommand(cmd) {
       brainPaused = !brainPaused;
       if (brainPaused) stopWalk();
       break;
-    case "walk": // go for a stroll now in this style (even when roaming is off)
+    case "notice": // …on which something catches her attention
+    case "walk": { // go for a stroll now in this style (even when roaming is off)
       stopWalk();
       brainPaused = false;
       lockedUntil = 0;
-      if (sleeping || lying()) { sleeping = false; feel("sit", 1200); setTimeout(() => startWalk(arg), 1100); }
-      else startWalk(arg);
+      const go = () => (kind === "notice" ? startWalk(null, true) : startWalk(arg));
+      if (sleeping || lying() || onBack()) { sleeping = false; feel("sit", 1200); setTimeout(go, 1100); }
+      else go();
+      break;
+    }
+    case "chase": // chase something now (even when roaming is off), with this ending
+      stopWalk();
+      brainPaused = false;
+      lockedUntil = 0;
+      cat.clearLetter();
+      if (sleeping || lying() || onBack()) { sleeping = false; feel("sit", 1200); setTimeout(() => startChase(arg), 1100); }
+      else startChase(arg);
       break;
     case "outing": // off the screen now, back with a letter (even when roaming is off)
       stopWalk();
@@ -1003,7 +1203,8 @@ function startStats() {
       states: Object.keys(GadseRig.STATES),
       sleeping,
       held,
-      walking: !!walk,
+      walking: !!walk && !chase,
+      chase: chase ? { focus: "focusing", run: "chasing" }[chase.phase] : null,
       outing: outing ? { out: "walking off", away: "away", back: "coming back" }[outing.phase] : null,
       letter: cat.letterAt,
       paused: brainPaused,
@@ -1065,6 +1266,7 @@ async function goHome() {
 // handy for previewing: GadseDebug.cat.setState("lie-watch"), GadseDebug.mood.energy = 0.2
 window.GadseDebug = {
   mood, cat, dev: devCommand, walk: startWalk, outing: startOuting, setSize,
+  chase: startChase, get chasing() { return chase && chase.phase; },
   get walking() { return !!walk; }, get sleeping() { return sleeping; },
   get outing_() { return outing && outing.phase; }, get letter() { return cat.letterAt; },
 };
