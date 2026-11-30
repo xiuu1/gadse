@@ -628,14 +628,16 @@
       const e = 1 + 2.4 * (q - 1) ** 3 + 1.4 * (q - 1) ** 2; // ease-out-back
       out[tr.to] = { sx: 0.62 + 0.38 * e, sy: 0.82 + 0.18 * e, op: smooth(0.2, 0.45, p) };
     } else {
+      // (both upright: quick, so no half-faded body shows)
+      const crisp = tr.from !== "loaf" && tr.from !== "back";
       // gather: the puddle pulls itself together...
       const k = smooth(0, 0.4, p);
-      out[tr.from] = { sx: 1 - 0.3 * k, sy: 1 + 0.15 * k, op: 1 - smooth(0.22, 0.5, p) };
+      out[tr.from] = { sx: 1 - 0.3 * k, sy: 1 + 0.15 * k, op: 1 - (crisp ? smooth(0.3, 0.4, p) : smooth(0.22, 0.5, p)) };
       // ...and pops up into a sitting cat with a little overshoot
       const u = Math.max(0, p - 0.2) * dur;
       const w = Math.exp(-6 * u) * Math.cos(11 * u);
       const sy = 1 - (tr.to === "sit" || tr.to === "walk" ? 0.5 : 0.25) * w;
-      out[tr.to] = { sx: 1 / Math.sqrt(Math.max(0.4, sy)), sy, op: smooth(0.2, 0.45, p) };
+      out[tr.to] = { sx: 1 / Math.sqrt(Math.max(0.4, sy)), sy, op: crisp ? smooth(0.2, 0.3, p) : smooth(0.2, 0.45, p) };
     }
     return out;
   }
@@ -1139,19 +1141,22 @@
     // length still shows sideways (never quite none of it, so it's clear which
     // way she faces), and what that is as a place between facing right (1) and
     // left (-1), see yaw
-    // Standing still (getting up, about to sit down) she's level, seen straight
-    // on like in every other pose, so they share one floor; from behind she's
-    // come round to the side again. She only tips over once she's walking.
-    const still = () => pose !== "walk" || !!trans || pace <= 0;
     const leanOf = (s) => (s ? Math.max(0.15, Math.sqrt(1 - s * s)) : 1);
-    const leanC = () => (pose === "walk" || pose === "sit" ? leanOf(slope > 0 || !still() ? slope : 0) : 1);
-    // Going from a walk into another pose she keeps the view she came in, and
-    // melts straight into it: how she was turned and tipped right then
-    let leaving = null; // { face, headFace, tailFace, slope }
-    const seen = (R) =>
-      leaving && R === rigs.walk
-        ? leaving
-        : { face: sp.face.x, headFace: sp.headFace.x, tailFace: sp.tailFace.x, slope: sp.slope.x };
+    const leanC = () => (pose === "walk" ? leanOf(slope) : 1);
+    // Between a walk and another pose nothing turns: she melts straight from
+    // the one view into the other. The pose she's leaving is held as it was
+    // turned (and tipped) right then
+    let leaving = null; // { pose, face, headFace, tailFace, slope }
+    const snapshot = () => ({ face: sp.face.x, headFace: sp.headFace.x, tailFace: sp.tailFace.x, slope: sp.slope.x });
+    const seen = (R) => (leaving && R === rigs[leaving.pose] ? leaving : snapshot());
+    // she's in the view she'll walk in, at once
+    const faceWalk = () => {
+      const to = (facing * Math.asin(leanOf(slope)) * 2) / Math.PI;
+      for (const q of [sp.headFace, sp.face, sp.tailFace]) { q.x = to; q.v = 0; }
+      if (slope < 0) sp.headFace.x = facing;
+      sp.slope.x = slope;
+      sp.slope.v = 0;
+    };
     const faceTo = () => (facing * Math.asin(leanC()) * 2) / Math.PI;
     const vel = { x: 0, y: 0 };
     // where she was grabbed (scene coords) and by what: "head" | "body"
@@ -1440,8 +1445,7 @@
       spring(sp.headFace, slope < 0 ? facing : to, 85, 17, dt); // (away: see gone)
       spring(sp.face, to, 52, 13, dt);
       spring(sp.tailFace, to, 34, 8, dt);
-      if (still()) spring(sp.slope, 0, 110, 21, dt);
-      else spring(sp.slope, slope, 52, 14.4, dt);
+      spring(sp.slope, pose === "walk" ? slope : 0, 52, 14.4, dt);
       // little steps on the spot as she comes around
       const coming = Math.max(0, Math.sin(yaw(sp.face.x)) - Math.sin(yaw(to)));
       walkPhase += dt * 13 * coming * (1 - clamp(gaitPace / 25, 0, 1));
@@ -1562,6 +1566,7 @@
         R.face.style.opacity = tp ? (1 - smooth(0.04, 0.35, tp.g)).toFixed(3) : "";
         if (visible) apply(R, name, blink, ts || { sx: 1, sy: 1 });
       }
+      carryHead(tp);
       carryEyes(tp);
       floats.update(t);
       updateDust();
@@ -1573,12 +1578,45 @@
     // Lying down, her eyes, whiskers and fangs don't fade with the rest of the
     // face (the goo filter would swallow them): the new pose's ride on top, from
     // where they were in the old pose to where they are in the new one.
+    // Between two poses with her head up it's one and the same head: both
+    // silhouettes have it in the same place, on its way from the one to the
+    // other, and the body melts around it.
+    const HEAD_UP = { sit: 1, walk: 1, stand: 1, crouch: 1 };
+    const sameHead = () => trans && HEAD_UP[trans.from] && HEAD_UP[trans.to];
+    function carryHead(tp) {
+      for (const n in HEAD_UP) if (rigs[n].neck) rigs[n].neck.style.display = "";
+      if (!tp || !sameHead()) return;
+      const p = frozen.trans != null ? frozen.trans : (t - trans.t0) / trans.dur;
+      const inv = scene.getScreenCTM().inverse();
+      // where a pose has its head; calm: without the squash of the transition
+      const look = (name) => {
+        const R = rigs[name], ts = tp[name] || { sx: 1, sy: 1 }, up = R.raise || 0;
+        const m = inv.multiply(R.head.getScreenCTM());
+        const flip = m.a * m.d - m.b * m.c < 0 ? -1 : 1;
+        const sx = Math.hypot(m.a, m.b), sy = Math.abs(m.a * m.d - m.b * m.c) / (sx || 1);
+        const q = { x: m.e, y: m.f, sx, sy, rot: Math.atan2(m.b * flip, m.a * flip) / DEG };
+        const calm = { ...q, x: 120 + (m.e - 120) / ts.sx, y: up + 231 - (231 - (m.f - up)) / ts.sy, sx: sx / ts.sx, sy: sy / ts.sy };
+        return { R, q, calm, flip };
+      };
+      const mixAll = (a, b, k) => Object.fromEntries(Object.keys(a).map((n) => [n, lerp(a[n], b[n], k)]));
+      const A = look(trans.from), B = look(trans.to);
+      const T = mixAll(A.calm, mixAll(B.calm, B.q, smooth(0.4, 0.8, p)), smooth(0.08, 0.55, p));
+      for (const { R, q, flip } of [A, B]) {
+        const m = inv.multiply(R.dangle.getScreenCTM()).inverse()
+          .translate(T.x, T.y).rotate(T.rot).scaleNonUniform(flip * T.sx, T.sy);
+        R.head.setAttribute("transform", `matrix(${[m.a, m.b, m.c, m.d, m.e, m.f].map((v) => v.toFixed(4)).join(" ")})`);
+        // (her hidden neck would stick out where the head usually is)
+        if (R.neck && Math.hypot(T.x - q.x, T.y - q.y) > 5) R.neck.style.display = "none";
+      }
+    }
+
     function carryEyes(tp) {
-      const lies = tp && (trans.to === "loaf" || trans.to === "back");
+      const lies = tp && (trans.to === "loaf" || trans.to === "back" || sameHead());
       const to = lies ? rigs[trans.to] : null;
       if (carried && (!lies || carried.trans !== trans)) {
         // everything back into its own face, in the order it was
         const R = carried.R;
+        R.shape = -1; // (its whiskers have to be put back in place)
         for (const E of R.eyes) R.face.insertBefore(E.g, R.ticks);
         for (const tick of R.tickEls) {
           tick.removeAttribute("transform");
@@ -1635,6 +1673,7 @@
       const was = (i) => (A.flip === B.flip ? i : 1 - i);
       to.eyes.forEach((E, i) => {
         const a = A.eyes[was(i)], b = B.eyes[i];
+        E.g.style.opacity = lerp(rigs[trans.from].eyes[was(i)].op, E.op, k).toFixed(3);
         E.g.setAttribute(
           "transform",
           `translate(${f2(lerp(a.x, b.x, k))} ${f2(lerp(a.y, b.y, k))}) rotate(${f2(rot)}) ` +
@@ -1649,7 +1688,7 @@
       };
       const lineOf = (name) => (name === "loaf" ? 2 : 2.8) * (POSES[name].headScale || 1);
       const scale = lerp(A.k, B.k, k), width = lerp(lineOf(trans.from), lineOf(trans.to), k);
-      tickLayer.style.opacity = to.ticks.style.opacity;
+      tickLayer.style.opacity = lerp(+rigs[trans.from].ticks.style.opacity, +to.ticks.style.opacity, k).toFixed(3);
       to.tickEls.forEach((tick, i) => {
         const a = A.ticks[was(i)], b = B.ticks[i];
         if (b) place(tick, a ? { x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k) } : b, to.P.ticks[i], scale, B.flip, width, a ? 1 : k);
@@ -1781,6 +1820,7 @@
       // seen from behind (0..1)
       const down = G ? clamp(seen(R).slope, -1, 1) : 0;
       const tip = (down > 0 ? 0.6 : 0.5) * down, raise = -44 * Math.abs(tip) - 11 * Math.abs(down);
+      R.raise = raise;
       const plane = (x) => (x - 120) * tip;
       // and from above she's not as tall (flatK; flat: where a height ends up)
       // Going up she keeps her side-view body for long, so her height hardly
@@ -2169,7 +2209,7 @@
         R.ears.forEach((ear, i) => ear.path.setAttribute("d", pathMix(ear.d, ear.pts, mirrored(R.ears[1 - i].pts), other)));
         // the whiskers on the two sides swap heights
         const [[lx, ly], [rx, ry]] = P.ticks;
-        const [a, b] = R.ticks.children;
+        const [a, b] = R.tickEls; // (maybe being carried, see carryEyes)
         a.setAttribute("transform", `translate(${f2((-rx - lx) * other)} ${f2((ry - ly) * other)})`);
         b.setAttribute("transform", `translate(${f2((-lx - rx) * other)} ${f2((ly - ry) * other)})`);
       }
@@ -2229,7 +2269,8 @@
           E.g.style.opacity = open.toFixed(3);
           hid = open;
         } else E.g.style.opacity = "";
-        E.at = [ex, ey, sx * hid, sy * hid]; // (out of sight: nothing to carry along)
+        E.at = [ex, ey, sx, sy];
+        E.op = hid; // (out of sight, seen from behind)
         E.g.setAttribute("transform", `translate(${f2(ex)} ${f2(ey)}) rotate(${f2(E.side * 10 * pk)}) scale(${sx.toFixed(3)} ${sy.toFixed(3)})`);
         E.outer.setAttribute("d", ringPath(E.r, E.seed, cur.rough, t, O.seed, other));
         // (the rings are fully gone well before a yawn's squeeze is complete)
@@ -2347,13 +2388,20 @@
         // never happened)
         if (trans) shown = t - trans.t0 < 0.08 ? trans.from : trans.to;
         if (pose === "walk" && shown === "walk") {
-          leaving = { face: sp.face.x, headFace: sp.headFace.x, tailFace: sp.tailFace.x, slope: sp.slope.x };
+          leaving = { pose: "walk", ...snapshot() };
           slope = 0;
           sp.slope.x = sp.slope.v = 0;
           for (const s of [sp.headFace, sp.face, sp.tailFace]) { s.x = facing; s.v = 0; }
         }
         pose = p;
-        if (p === "walk" || shown !== "walk") leaving = null;
+        if (p === "walk") {
+          leaving = null;
+          // setting off up or down from standing, crouching...
+          if (slope && shown !== "walk" && POSES[shown].mirror) {
+            leaving = { pose: shown, ...snapshot() };
+            faceWalk();
+          }
+        } else if (shown !== "walk") leaving = null;
         frozen.trans = null;
         trans = p === shown ? null : { from: shown, to: p, t0: t, dur: transDur(shown, p, held) };
       },
@@ -2457,9 +2505,7 @@
         slope = clamp(steep, -1, 1);
         // not seen from the side yet: no turning around, just face that way
         if (!POSES[shown].mirror || (trans && !POSES[trans.from].mirror)) {
-          for (const s of [sp.headFace, sp.face, sp.tailFace]) { s.x = faceTo(); s.v = 0; }
-          sp.slope.x = 0;
-          sp.slope.v = 0;
+          faceWalk();
         }
       },
       setPace(pxPerSec) { pace = Math.max(0, pxPerSec); },
