@@ -1522,8 +1522,7 @@
 
     // Lying down, the eyes don't fade with the rest of the face (the goo filter
     // would swallow them): the new pose's eyes ride on top, from where they
-    // were in the old pose to where they are in the new one. Only open eyes do:
-    // closed ones (asleep, or happy) are gone until she's there.
+    // were in the old pose to where they are in the new one.
     function carryEyes(tp) {
       const lies = tp && (trans.to === "loaf" || trans.to === "back");
       const to = lies ? rigs[trans.to] : null;
@@ -1555,13 +1554,10 @@
       const p = frozen.trans != null ? frozen.trans : (t - trans.t0) / trans.dur;
       const A = see(rigs[trans.from]), B = see(to);
       const k = smooth(0.08, 0.62, p);
-      const arcs = 1 - smooth(0.04, 0.35, tp.g);
       const d = ((((B.rot - A.rot) % 360) + 540) % 360) - 180; // the short way round
       to.eyes.forEach((E, i) => {
         // mirrored, her left eye is on the other side
         const a = A.eyes[A.flip === B.flip ? i : 1 - i], b = B.eyes[i];
-        const shutting = Math.max(target.closed, target.happy) > 0.5;
-        for (const line of [E.happy, E.closed, ...(shutting ? [E.open] : [])]) line.style.opacity = (line.style.opacity * arcs).toFixed(3);
         E.g.setAttribute(
           "transform",
           `translate(${f2(lerp(a.x, b.x, k))} ${f2(lerp(a.y, b.y, k))}) rotate(${f2(A.rot + d * k)}) ` +
