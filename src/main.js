@@ -26,12 +26,16 @@ let lastState = "sit";
 const lying = () => cat.pose === "loaf";
 const onBack = () => cat.pose === "back";
 
+// lying down (on her belly or her back) from sitting: either way round. From
+// any other pose she keeps facing the way she does.
+function faceFor(name) {
+  const to = cat.STATES[name] && cat.STATES[name].pose;
+  if (cat.pose === "sit" && (to === "loaf" || to === "back")) cat.setFacing(Math.random() < 0.5 ? -1 : 1);
+}
+
 // switch to a state (see STATES in cat.js; it also brings the pose along)
 function feel(name, ms, overrides) {
-  // rolling onto her back from sitting: either way round (lying, her head is
-  // on the right; after a run she keeps facing the way she ran)
-  if (name === "back-play" && cat.pose === "sit") cat.setFacing(Math.random() < 0.5 ? -1 : 1);
-  else if (name === "back-play" && lying()) cat.setFacing(1);
+  faceFor(name);
   cat.setState(name, overrides);
   lastState = name;
   stateUntil = Date.now() + ms;
@@ -768,8 +772,10 @@ function pet(clientX) {
   // it; standing (or up on her feet in any other way) she sits down
   const crouched = cat.pose === "crouch";
   const petted = lying() || crouched ? "lie-petted" : onBack() ? "back-petted" : "sit-petted";
+  // (facing left, those poses are mirrored, the lean with them)
+  const lean = petted === "sit-petted" ? side : side * cat.facing;
   const ms = crouched ? 3000 : 1900; // (lying down takes a moment)
-  feel(petted, ms, { tilt: (onBack() ? 5 : 10) * side });
+  feel(petted, ms, { tilt: (onBack() ? 5 : 10) * lean });
   lockedUntil = Date.now() + ms;
   if (crouched) setTimeout(() => { if (lying() && !held && !sleeping && cat.state === "lie-petted") feel("lie-content", rand(6000, 10000)); }, ms);
   cat.bump(0.6);
@@ -1116,11 +1122,13 @@ function devCommand(cmd) {
       if (arg.startsWith("walk")) return devCommand(`walk:${arg}`);
       hold();
       sleeping = arg.startsWith("sleep");
+      faceFor(arg);
       cat.setState(arg);
       break;
     case "sleep":
       hold();
       sleeping = true;
+      faceFor("sleep");
       cat.setState("sleep");
       break;
     case "wake":

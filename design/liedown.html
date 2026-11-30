@@ -20,7 +20,7 @@
     <script src="../src/cat.js"></script>
     <script>
       const base = performance.now();
-      for (const [from, to, dir] of [["sit", "lie", 1], ["sit-tired", "sleep", 1], ["stand", "lie-content", -1], ["focus", "lie-petted", 1], ["sit-petted", "lie-petted", 1], ["sit", "back-play", 1], ["walk-run", "back-play", -1]]) {
+      for (const [from, to, dir] of [["sit", "lie", 1], ["sit", "lie", -1], ["sit-tired", "sleep", -1], ["sit", "sleep-flat", -1], ["stand", "lie-content", -1], ["focus", "lie-petted", 1], ["sit-petted", "lie-petted", 1], ["sit", "back-play", 1], ["walk-run", "back-play", -1]]) {
         const row = document.createElement("div");
         row.className = "row";
         document.body.appendChild(row);

@@ -14,7 +14,7 @@
 //   cat.grab(clientX, clientY, target) before setHeld: where she's held
 //   cat.setHeld(bool), cat.setVelocity(vx, vy)   (px/s while held)
 //   cat.footDrop(), cat.fall(dy, onMove)   (letting go: she drops onto a spot below her feet)
-//   cat.setFacing(dir), cat.setPace(pxPerSec)   (walking; the other side-on poses face that way too)
+//   cat.setFacing(dir), cat.facing, cat.setPace(pxPerSec)   (walking; the other side-on poses and lying face that way too)
 //   cat.yawn() (sitting or lying; false if she can't right now)
 //   cat.smack() (asleep: smacks her lips; false if she's awake)
 //   cat.setLetter(bool, instant?), cat.dropLetter(), cat.pickUpLetter()   (a letter in her mouth / on the floor)
@@ -187,6 +187,7 @@
     // Two soft blobs: a big body dome and a smaller head blob in front of it,
     // lower and overlapping. One ear on the head, the tail rising from the dome.
     loaf: {
+      mirror: true, // drawn with her head on the right; mirrored when she faces left
       origin: [0, 0],
       pivotX: 120,
       neck: [125, 199],
@@ -1618,7 +1619,8 @@
     function turning(R) {
       const P = R.P;
       if (!P.mirror) return { dir: 1, c: 1, s: 0, h: 1, tail: 1 };
-      // on her back she doesn't turn around: she stays as she lay down
+      // lying (on her belly or her back) she doesn't turn around: she stays as
+      // she lay down
       if (!P.front) return { dir: R.side, c: 1, s: 0, h: 1, tail: 1 };
       const a = yaw(sp.face.x), dir = a > Math.PI / 2 ? -1 : 1;
       const s = Math.sin(a);
@@ -2099,6 +2101,7 @@
         yawn = smack = null; // changing pose swallows a yawn
         if (trans) shown = trans.to; // a new change of mind finishes the old one
         pose = p;
+        if (p !== shown) rigs[p].side = facing;
         frozen.trans = null;
         trans = p === shown ? null : { from: shown, to: p, t0: t, dur: transDur(shown, p, held) };
       },
@@ -2197,11 +2200,12 @@
       // walking: which way she faces (1 right, -1 left) and how fast she goes
       setFacing(dir) {
         facing = dir < 0 ? -1 : 1;
-        // not seen from the side yet: no turning around, just face that way
-        if (!POSES[shown].mirror || (trans && !POSES[trans.from].mirror)) {
+        // sitting or lying (poses she can't turn in): just face that way next
+        if (!POSES[shown].front) {
           for (const s of [sp.headFace, sp.face, sp.tailFace]) { s.x = facing; s.v = 0; }
         }
       },
+      get facing() { return facing; },
       setPace(pxPerSec) { pace = Math.max(0, pxPerSec); },
       get fangs() { return fangsOn; },
       // design sheet: hold a transition at one moment
@@ -2307,7 +2311,7 @@
         for (let i = 0; i < n; i++) {
           floats.add({
             kind: "bubble", t0: t + delay, life: rand(4.2, 5.6),
-            x: sx + rand(-6, 6), y: sy + rand(-3, 3),
+            x: (P.mirror && facing < 0 ? 240 - sx : sx) + rand(-6, 6), y: sy + rand(-3, 3),
             drift: rand(-10, 10), phase: rand(0, 6.28), size: rand(0.65, 1.1),
           });
           delay += rand(0.7, 1.3);
