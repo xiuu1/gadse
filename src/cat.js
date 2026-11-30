@@ -16,6 +16,7 @@
 //   cat.footDrop(), cat.fall(dy, onMove)   (letting go: she drops onto a spot below her feet)
 //   cat.setFacing(dir), cat.setPace(pxPerSec)   (walking)
 //   cat.yawn() (sitting or lying; false if she can't right now)
+//   cat.smack() (asleep: smacks her lips; false if she's awake)
 //   cat.setLetter(bool, instant?), cat.dropLetter(), cat.pickUpLetter()   (a letter in her mouth / on the floor)
 //   cat.openLetter(text, roomAbove?), cat.closeLetter(), cat.letterAt, cat.letterPart(el)   (the note above her)
 //   cat.blink(), cat.twitchEar(), cat.bump(), cat.heart(side), cat.dream(n), cat.setFangs(bool)
@@ -176,6 +177,9 @@
       ticks: [[-46, 9], [59, 4]],
       fangs: [5, 15.5, 0.95, 9.5], // x, y, scale, half the gap between the fangs
       // a smaller mouth (the head is drawn 1.4x), it has to fit in the flat head
+      // smacking her lips in her sleep: how wide and deep the little mouth gets,
+      // and how far her head nods along (px)
+      smack: { w: 9, h: 6, nod: 1.3 },
       yawn: { x: 5, y: 8.5, w: 11.5, h: 10, up: 5, eyeUp: 7.5, lift: 6, roll: 3, back: 0.12, earRoot: -10, earDrop: 3, chin: 23 },
       // round dome, its underside bulging down too
       body: "M14 186 C 16 166, 38 144, 64 134 C 82 127, 96 124, 110 124 C 136 124, 160 137, 173 155 C 184 170, 187 188, 180 201 C 170 216, 140 222, 104 222 C 66 222, 30 214, 19 204 C 13 198, 12 192, 14 186 Z",
@@ -605,7 +609,7 @@
       el("stop", { offset: 0, class: "arm-dark" }, grad);
       el("stop", { offset: 1, class: "arm-light" }, grad);
       const armSil = el("g", { class: "arms", filter: `url(#furgoo${id})`, fill: `url(#armtone${id})` }, dangle);
-      arms = [-1, 1].map((side) => ({ side, leg: el("path", { class: "arm" }, armSil), paw: el("circle", { class: "arm" }, armSil), mark: null, wasDragging: false, cycle: null, cur: null, next: null }));
+      arms = [-1, 1].map((side) => ({ side, leg: el("path", { class: "arm" }, armSil), paw: el("circle", { class: "arm" }, armSil), mark: null, wasDragging: false }));
       arms.sil = armSil;
     }
 
@@ -940,7 +944,7 @@
     const target = { ...BASE };
     const cur = { ...BASE };
     let t = 0, last = performance.now();
-    let tailPhase = 0, breathPhase = 0, purrPhase = 0, walkPhase = 0, scratchPhase = 0;
+    let tailPhase = 0, breathPhase = 0, purrPhase = 0, walkPhase = 0;
     let blinkT = -1, nextBlink = rand(2, 5);
     const glance = { x: 0, y: 0, tx: 0, ty: 0 };
     let nextGlance = rand(1, 3);
@@ -975,6 +979,10 @@
     // side, big } while it plays; Y holds this frame's amounts (see yawnFrame)
     let yawn = null;
     const Y = { open: 0, raise: 0, pitch: 0, squint: 0, lift: 0, ear: 0, tilt: 0, inhale: 0 };
+
+    // smacking her lips in her sleep: a few little chews, also a one-off.
+    // smack = { t0, chews: [{ at, dur, big }], end } while it plays
+    let smack = null, chew = 0; // chew: how open the mouth is this frame (0..1)
 
     function setTargets(name, overrides) {
       const { pose: _p, ...params } = STATES[name];
@@ -1012,6 +1020,72 @@
       Y.pitch = hold(0.04, 0.42, 0.66, 0.95);
     }
 
+    // each chew opens softly and closes a little quicker
+    function smackFrame() {
+      chew = 0;
+      if (!smack) return;
+      const s = frozen.smack != null ? frozen.smack : t - smack.t0;
+      if (s >= smack.end || cur.closed < 0.5) { smack = null; return; }
+      for (const c of smack.chews) {
+        const p = (s - c.at) / c.dur;
+        if (p > 0 && p < 1) chew = Math.max(chew, c.big * smooth(0, 0.5, p) * (1 - smooth(0.55, 1, p)));
+      }
+    }
+
+    // scratching, the rhythm of it: the paws take turns, each reaching up,
+    // planting on the glass for a moment, pulling down (quick at first, then
+    // slowing from the friction) and resting there until its next turn. A few
+    // strokes, then a breather, and no two of them take the same time.
+    // paws: what each paw is doing (see the arms in apply); lean: which way
+    // her head follows the pulling paw (-1 … 1)
+    const scr = { on: false, paws: [], who: 0, nextAt: 0, left: 0, lean: 0 };
+    function newStroke(from) {
+      const A = POSES.sit.arms;
+      // every stroke is a bit different: where it starts, how long it is, its
+      // slant and bend
+      const top = A.top + rand(-4, 16);
+      const bottom = Math.max(top + 45, A.bottom + rand(-22, 6));
+      const x0 = A.x[0] + rand(-6, 8);
+      const x1 = x0 + (A.x[1] - A.x[0]) + rand(-5, 7);
+      return {
+        t0: t, from: from || [x1, bottom], to: [x0, top], end: [x1, bottom], bow: rand(-4, 4),
+        reach: rand(0.38, 0.5), plant: rand(0.06, 0.13),
+        pull: rand(0.7, 0.95) * (0.65 + (0.35 * (bottom - top)) / 75), // a longer way takes longer
+      };
+    }
+    function scratchFrame(dt) {
+      let lean = 0;
+      if (cur.scratch < 0.02) scr.on = false;
+      else {
+        if (!scr.on) {
+          scr.on = true;
+          // both paws go up onto the glass first
+          scr.paws = [0, 1].map(() => Object.assign(newStroke(), { t0: -1e3 }));
+          scr.who = Math.random() < 0.5 ? 0 : 1;
+          scr.left = 3 + Math.floor(Math.random() * 3);
+          scr.nextAt = t + 0.3;
+        }
+        const mine = scr.paws[scr.who];
+        if (target.scratch > 0.5 && t >= scr.nextAt && t - mine.t0 > mine.reach + mine.plant + mine.pull) {
+          scr.paws[scr.who] = newStroke(mine.end);
+          scr.who = 1 - scr.who;
+          scr.nextAt = t + rand(0.5, 0.74); // a little before the other paw is done
+          if (--scr.left <= 0) {
+            scr.left = 3 + Math.floor(Math.random() * 4);
+            scr.nextAt += rand(1, 1.9);
+          }
+        }
+        scr.paws.forEach((S, i) => {
+          const s = t - S.t0, p = (s - S.reach - S.plant) / S.pull;
+          S.r = clamp(s / S.reach, 0, 1); // reaching up
+          S.p = clamp(p, 0, 1); // pulling down
+          S.down = s >= S.reach && p < 1; // on the glass, leaving a mark
+          if (S.down) lean += (i ? 1 : -1) * Math.sin(Math.PI * Math.sqrt(S.p));
+        });
+      }
+      scr.lean += (lean - scr.lean) * (1 - Math.exp(-dt * 9));
+    }
+
     // ---- per-frame ----
     function frame(now) {
       const dt = Math.min(0.05, (now - last) / 1000);
@@ -1029,10 +1103,11 @@
       // legs: a foot on the ground slides back on average stride*4/π per cycle,
       // so this rate keeps the feet from skating over the ground
       walkPhase += (dt * pace * Math.PI) / (2 * POSES.walk.stride);
-      scratchPhase += (dt * 2 * Math.PI) / 2.8; // one stroke per paw every 2.8 s
       spring(sp.face, facing, 120, 16, dt); // turning around: a quick flip
 
       yawnFrame(dt);
+      smackFrame();
+      scratchFrame(dt);
 
       // blinking
       nextBlink -= dt;
@@ -1355,11 +1430,11 @@
       const counter = sit ? -sp.swing.x * (0.6 - 0.8 * sag) : 0;
       const sk = R.arms ? clamp(cur.scratch, 0, 1) : 0;
       // her head leans a little toward the paw that's pulling
-      const tilt = (cur.tilt + idleTilt + wiggleTilt + lookX * 0.5) * P.tiltScale + counter + (G ? G.roll + G.pitch * 0.5 : 0) + sk * 2.5 * Math.sin(scratchPhase) + (P.yawn ? P.yawn.roll * Y.tilt : 0);
+      const tilt = (cur.tilt + idleTilt + wiggleTilt + lookX * 0.5) * P.tiltScale + counter + (G ? G.roll + G.pitch * 0.5 : 0) + sk * 2.5 * scr.lean + (P.yawn ? P.yawn.roll * Y.tilt : 0);
       const hx = (G ? G.sway : 0) + (cur.hx + lookX * 0.4 + drift * 0.8 * Math.sin(t * 0.29)) * (sit ? 1 : 0.4);
       const nod = G ? G.nod + G.dy(P.neck[0]) * 0.8 : 0;
       const yawnUp = P.yawn ? P.yawn.lift * Y.lift : 0; // chin up
-      const hy = nod + (cur.hy + drift * 0.7 * Math.sin(t * 0.5) - breath * 1.1 * cur.breathe - Math.abs(wiggleTilt) * 0.25 + 9 * sag) * (sit ? 1 : 0.4) - yawnUp;
+      const hy = nod + (cur.hy + drift * 0.7 * Math.sin(t * 0.5) - breath * 1.1 * cur.breathe - Math.abs(wiggleTilt) * 0.25 + 9 * sag) * (sit ? 1 : 0.4) - yawnUp - (P.smack ? P.smack.nod * chew : 0) + sk * 1.6 * Math.abs(scr.lean);
       // tipped back (yawning), the head looks shorter: the top of it sinks
       // back toward the chin, which stays where it is
       const headBack = P.yawn && Y.pitch > 0.001
@@ -1384,9 +1459,8 @@
         R.neck.setAttribute("d", `M${f2(a[0])} ${f2(a[1])} L${f2(b[0])} ${f2(b[1])} L${f2(ox + NJ.w)} ${f2(by)} L${f2(ox - NJ.w)} ${f2(by)} Z`);
       }
 
-      // scratching: each paw presses on the glass high up, drags slowly down
-      // (easing in and out, a little arc), then lifts off and goes back up
-      // while the other one is halfway down. A mark grows behind the drag.
+      // scratching: draws the paws where scratchFrame has them. A mark grows
+      // behind a paw that's pulling.
       if (R.arms) {
         const on = sk > 0.02;
         const A = P.arms;
@@ -1394,37 +1468,20 @@
         R.arms.forEach((arm, i) => {
           arm.leg.style.display = arm.paw.style.display = on ? "" : "none";
           const side = arm.side;
-          const cyc = scratchPhase / (2 * Math.PI) + i * 0.5;
-          const u = cyc % 1;
-          // every stroke is a bit different: where it starts, how long it is,
-          // its slant and bend. A new one is picked as each stroke begins; the
-          // paw travels back up to wherever the next one starts.
-          const pick = () => {
-            const top = A.top + rand(-4, 16);
-            const bottom = Math.max(top + 45, A.bottom + rand(-22, 6));
-            const x0 = A.x[0] + rand(-6, 8);
-            return { top, bottom, x0, x1: x0 + (A.x[1] - A.x[0]) + rand(-5, 7), bow: rand(-4, 4) };
-          };
-          if (!arm.next) { arm.cur = pick(); arm.next = pick(); arm.cycle = Math.floor(cyc); }
-          if (Math.floor(cyc) !== arm.cycle) { arm.cycle = Math.floor(cyc); arm.cur = arm.next; arm.next = pick(); }
-          const S = arm.cur, N = arm.next;
-          const DRAG = 0.7; // share of the cycle spent dragging
-          const dragging = u < DRAG;
-          const d = dragging ? ease(u / DRAG) : 1 - ease((u - DRAG) / (1 - DRAG)); // 0 top … 1 bottom
-          const lift = dragging ? 0 : Math.sin((Math.PI * (u - DRAG)) / (1 - DRAG)); // off the glass
+          const S = scr.paws[i];
+          if (!S) return;
+          const pulling = S.r >= 1;
+          const r = ease(S.r);
+          const q = ease(S.p ** 0.8); // quick at first, then slowing
+          const d = pulling ? q : 1 - r; // how low the paw is: 0 top … 1 bottom
+          const lift = pulling ? 0 : Math.sin(Math.PI * S.r); // off the glass
           const sx = ox + side * A.shoulder[0], sy = A.shoulder[1];
           const k = smooth(0, 1, sk); // reaching up when she starts, lowering when she stops
-          // dragging: along this stroke, in a soft bend. Lifted: from the end
-          // of this stroke back up to the start of the next.
-          let gx, gy;
-          if (dragging) {
-            gx = lerp(S.x0, S.x1, d) + S.bow * Math.sin(Math.PI * d);
-            gy = lerp(S.top, S.bottom, d);
-          } else {
-            const r = 1 - d; // 0 at the bottom … 1 back up
-            gx = lerp(S.x1, N.x0, r);
-            gy = lerp(S.bottom, N.top, r);
-          }
+          // pulling: along this stroke, in a soft bend. Reaching: from where the
+          // last one ended up to the start of this one, swinging out a little.
+          const [a, b, w] = pulling ? [S.to, S.end, q] : [S.from, S.to, r];
+          const gx = lerp(a[0], b[0], w) + (pulling ? S.bow : 3) * Math.sin(Math.PI * w);
+          const gy = lerp(a[1], b[1], w);
           const px = lerp(sx, ox + side * gx, k);
           const py = lerp(sy + 6, gy, k);
           // a soft elbow bulging outward, more when the paw is low (leg bent)
@@ -1435,7 +1492,7 @@
           arm.paw.setAttribute("cy", f2(py));
           arm.paw.setAttribute("r", f2(A.paw * (1 - 0.12 * lift)));
 
-          const drawing = on && dragging && k > 0.95 && !held && !frozen.trans;
+          const drawing = on && S.down && k > 0.95 && !held && !frozen.trans;
           if (drawing && !arm.wasDragging) arm.mark = startMark(px, py - A.paw + 2);
           if (drawing && arm.mark) updateMark(arm.mark, px, py - A.paw + 2);
           if (!drawing && arm.mark) { endMark(arm.mark); arm.mark = null; }
@@ -1526,16 +1583,17 @@
 
       // yawning mouth: it moves up into the face as it opens
       if (R.mouth) {
-        const on = Y.open > 0.015;
+        const ch = P.smack ? chew : 0;
+        const on = Y.open > 0.015 || ch > 0.04;
         const M = R.mouth;
         M.g.style.display = on ? "" : "none";
         if (on) {
           const mx = YW.x + lookX * 0.6 + turn * 9, my = YW.y - YW.up * Y.raise + cur.eyeY * 0.5 + lookY * 0.4;
-          const m = mouthShape(YW.w, YW.h, Y.open);
+          const m = ch > 0.04 ? mouthShape(P.smack.w, P.smack.h, ch) : mouthShape(YW.w, YW.h, Y.open);
           M.g.setAttribute("transform", `translate(${f2(mx)} ${f2(my)})`);
           M.inside.setAttribute("d", m.d);
           M.clip.setAttribute("d", m.d);
-          M.teeth.setAttribute("d", m.fangs);
+          M.teeth.setAttribute("d", ch > 0.04 ? "" : m.fangs); // too small for fangs
           // the tongue lies in the bottom of the mouth
           M.tongue.setAttribute("cx", "0");
           M.tongue.setAttribute("cy", f2(m.h));
@@ -1580,7 +1638,7 @@
       },
       setPose(p) {
         if (p === pose) return;
-        yawn = null; // changing pose swallows a yawn
+        yawn = smack = null; // changing pose swallows a yawn
         if (trans) shown = trans.to; // a new change of mind finishes the old one
         pose = p;
         frozen.trans = null;
@@ -1685,7 +1743,11 @@
       setPace(pxPerSec) { pace = Math.max(0, pxPerSec); },
       get fangs() { return fangsOn; },
       // design sheet: hold a transition at one moment
-      freeze({ trans: tr, yawn: yp, side = 1 } = {}) {
+      freeze({ trans: tr, yawn: yp, smack: sm, side = 1 } = {}) {
+        if (sm != null) {
+          smack = { t0: t, chews: [{ at: 0, dur: 1, big: 1 }], end: 2 };
+          frozen.smack = sm;
+        }
         if (yp != null) {
           yawn = { t0: t, dur: 2.8, side, big: 1 };
           frozen.yawn = yp;
@@ -1730,7 +1792,7 @@
           sp.squash.x = 0.84; // land
           sp.squash.v = 0;
         }
-        if (h) { fall.on = false; yawn = null; } // caught mid-air; picked up mid-yawn
+        if (h) { fall.on = false; yawn = smack = null; } // caught mid-air; picked up mid-yawn
         held = h;
       },
       setVelocity(vx, vy) { vel.x = vx; vel.y = vy; },
@@ -1742,6 +1804,21 @@
         if (cur.closed > 0.4 || cur.happy > 0.4 || cur.scratch > 0.2) return false;
         yawn = { t0: t, dur: rand(2.5, 3.1), side: Math.random() < 0.5 ? -1 : 1, big: rand(0.88, 1) };
         blinkT = -1;
+        return true;
+      },
+      // fast asleep she smacks her lips, dreaming of something tasty: three to
+      // five little chews, no two alike; false if she isn't asleep
+      smack() {
+        if (smack || yawn || held || fall.on || trans || !POSES[shown].smack || cur.closed < 0.8) return false;
+        const chews = [];
+        const n = 3 + Math.floor(Math.random() * 3);
+        let at = 0;
+        for (let i = 0; i < n; i++) {
+          const dur = rand(0.6, 0.78);
+          chews.push({ at, dur, big: rand(0.75, 1) * (i === n - 1 ? 0.7 : 1) });
+          at += dur + rand(0.06, 0.2) + (Math.random() < 0.25 ? 0.5 : 0);
+        }
+        smack = { t0: t, chews, end: at };
         return true;
       },
       get yawning() { return !!yawn; },

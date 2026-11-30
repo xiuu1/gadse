@@ -52,6 +52,8 @@
           setInterval(step, 2200);
         }],
         ["Yawning, sitting (live)", "sit", false, null, (c) => { c.yawn(); setInterval(() => c.yawn(), 4200); }],
+        ["Smacking, asleep (live)", "sleep", false, null, (c) => { setInterval(() => c.smack(), 3500); }],
+        ["Smack, asleep, open", "sleep", false, null, (c) => c.freeze({ smack: 0.52 })],
         ["Yawning, lying (live)", "lie", false, null, (c) => { c.yawn(); setInterval(() => c.yawn(), 4200); }],
         ...[0.25, 0.5, 0.75, 0.9].map((p) => [`Yawn, sitting, p=${p}`, "sit", false, { saccade: 0, drift: 0 }, (c) => c.freeze({ yawn: p })]),
         ...[0.25, 0.5, 0.75].map((p) => [`Yawn, lying, p=${p}`, "lie", false, { saccade: 0, drift: 0 }, (c) => c.freeze({ yawn: p })]),        ["Lie down / get up (live)", "sit", false, null, (c) => { let p = "sit"; setInterval(() => c.setState((p = p === "sit" ? "lie" : "sit")), 2600); }],

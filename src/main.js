@@ -101,7 +101,7 @@ function brainTick() {
 
   const next = chooseState();
   const calm = next === "sit" || next === "lie";
-  if (next === "sit-scratch") return feel(next, rand(6000, 11000)); // a few slow strokes
+  if (next === "sit-scratch") return feel(next, rand(6000, 11000)); // a bout or two of strokes
   feel(next, calm ? rand(4000, 9000) : rand(6000, 14000));
 }
 
@@ -538,6 +538,13 @@ function dreamTick() {
 }
 setTimeout(dreamTick, 4000);
 
+// and now and then she smacks her lips, dreaming of something tasty
+function smackTick() {
+  if (sleeping && !held && Math.random() < 0.6) cat.smack();
+  setTimeout(smackTick, rand(12000, 30000));
+}
+setTimeout(smackTick, 9000);
+
 function wakeUp(startled) {
   sleeping = false;
   wakeGraceUntil = Date.now() + 90_000;
@@ -925,6 +932,13 @@ function devCommand(cmd) {
     case "yawn":
       tryYawn(true);
       break;
+    case "smack": {
+      // only asleep: if she's awake, she goes to sleep first
+      const awake = !sleeping;
+      if (awake) devCommand("sleep");
+      setTimeout(() => cat.smack(), awake ? 2000 : 0);
+      break;
+    }
     case "pet":
       brainPaused = false;
       pet(window.innerWidth * (Math.random() < 0.5 ? 0.3 : 0.7));
