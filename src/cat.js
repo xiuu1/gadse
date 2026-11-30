@@ -598,6 +598,8 @@
   // ---------------------------------------------------------------------------
   // building
   // ---------------------------------------------------------------------------
+  // goo's region has to hold all of her, even picked up while lying and flicked
+  // sideways (measured: x -213…413, y -86…449): what's outside it is cut off
   function buildDefs(svg, id) {
     const defs = el("defs", {}, svg);
     defs.innerHTML = `
@@ -620,7 +622,7 @@
         <feDisplacementMap in="SourceGraphic" in2="n" scale="3" xChannelSelector="R" yChannelSelector="G" result="d" />
         <feGaussianBlur in="d" stdDeviation="0.45" />
       </filter>
-      <filter id="goo${id}" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB" x="-60" y="-60" width="360" height="380">
+      <filter id="goo${id}" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB" x="-220" y="-110" width="680" height="570">
         <feGaussianBlur class="goo-blur" in="SourceGraphic" stdDeviation="0" />
         <feColorMatrix class="goo-alpha" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0" />
       </filter>
@@ -1425,7 +1427,7 @@
       // softer pendulum than the body, so they trail behind and keep going
       spring(sp.feetOut, held ? 1 : 0, held ? 70 : 110, held ? 9 : 16, dt);
       spring(sp.feetSwing, -sp.swing.x * 1.2 + (held ? clamp(-vx * 0.012, -14, 14) : 0), 18, 2.4, dt);
-      // (the window has room for ~100 units around the cat)
+      // (the window has room for this plus her swing: PAD in main.js)
       const ofx = held ? clamp(grip.x - anchorNow[0], -100, 100) : 0;
       const ofy = held ? clamp(grip.y - anchorNow[1], -100, 100) : 0;
       spring(sp.offX, ofx, held ? 90 : 60, held ? 17 : 11, dt);
@@ -1939,14 +1941,14 @@
         const on = (sel) => targetEl && targetEl.closest && targetEl.closest(sel);
         const from = trans ? trans.to : shown;
         let part;
-        // lying: the face is the low front strip, plus the ear corner
-        if (from === "walk") {
+        // lying (on her belly or her back): always by the head
+        if (from === "loaf" || from === "back") part = "head";
+        else if (from === "walk") {
           const lx = sp.face.x < 0 ? 240 - gx : gx; // undo the mirror
           part = lx > 112 && gy < 165 ? "head" : "body";
-        } else if (from === "crouch" || from === "stand" || from === "back") {
+        } else if (from === "crouch" || from === "stand") {
           part = on(".head") ? "head" : "body"; // the head is drawn in front
-        } else if (from === "loaf") part = (gx > 45 && gy > 168) || gx > 175 ? "head" : "body";
-        else part = on(".head") || gy < 118 ? "head" : "body";
+        } else part = on(".head") || gy < 118 ? "head" : "body";
         grip = { part, x: gx, y: gy, from };
         return part;
       },

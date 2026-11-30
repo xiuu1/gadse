@@ -894,8 +894,9 @@ function endHeld() {
 // up by the head while lying, she hangs from her head with the hand down at her
 // face, so her body and tail reach ~200 px below her own box.
 // ---------------------------------------------------------------------------
-const PAD = 110; // must match tauri.conf.json: 240 + 2*PAD wide,
-// 256 + PAD + 254 high (620)
+const PAD = 230; // must match tauri.conf.json: 240 + 2*PAD wide,
+// 256 + PAD + 254 high (740); and marks.html. Shaken after being picked up
+// off the floor by her far left end, she reaches ~215 px past her box
 if (win) {
   stage.style.left = `${PAD}px`;
   stage.style.top = `${PAD}px`;
