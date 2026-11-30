@@ -122,7 +122,9 @@
       // and sink a little (earDrop). roll: how far the head tilts to one side
       // (deg), back: how much shorter it looks tipped back (0..1).
       yawn: { x: 1, y: 19, w: 25, h: 26, up: 14, eyeUp: 15, lift: 9, roll: 7, back: 0.2, earRoot: -22, earDrop: 7, chin: 42 },
-      body: "M-21 124 C -23 160, -30 196, -30 216 C -30 230, -16 231, 1 231 C 17 231, 30 229, 29 214 C 28 194, 22 160, 20 124 Z",
+      // the underside is drawn a touch lower on the left: the fur filter pulls
+      // the right side down, so on screen it comes out flat on the floor
+      body: "M-21 124 C -23 160, -30 196, -30 216 C -30 228, -25 231.8, -14 231.8 C -4 231.8, 4 230.6, 12 230.2 C 23 230, 30 229, 29.5 214 C 28 194, 22 160, 20 124 Z",
       bodyTop: 124,
       // the hidden neck: its top is deep inside the head (head coords, half
       // width w), its bottom deep inside the body (this far below bodyTop)
@@ -135,7 +137,7 @@
       arms: { shoulder: [10, 158], top: 42, bottom: 124, x: [13, 19], width: [24, 17], paw: 10.5 },
       // thin where it grows out of her, swelling into a round club at the tip
       // (widths: at the root, halfway and at the tip)
-      tail: { base: [-20, 222], angle: 182, curl: 11, n: 10, len: 9.5, widths: [10, 19, 24] },
+      tail: { base: [-20, 226], angle: 180, curl: 11, n: 10, len: 9.5, widths: [10, 19, 24] },
       // little hind feet, tucked away inside the body while she sits; when
       // she's picked up they slide out below her and dangle, swinging a beat
       // behind the body like loose weights. x: each hip, hip: hip height,
