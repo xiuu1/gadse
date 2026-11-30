@@ -320,8 +320,15 @@ function walkStep(now) {
 
 // stop right where she is (and sit down); returns whether she was walking.
 // Interrupts an outing too: she comes back into view and sits down there.
-function stopWalk() {
+// touched: it's a hand on her; crouching (focused) she stays down for it, what
+// comes next (being petted, picked up) decides.
+function stopWalk(touched = false) {
   strollOn = null;
+  if (touched && chase && !walk && cat.state === "focus") {
+    endChase();
+    feel("focus", 3000);
+    return true;
+  }
   if (!walk && !outing && !chase) return false;
   walk = null;
   endChase();
@@ -748,7 +755,7 @@ function wakeUp(startled) {
 // Petting
 // ---------------------------------------------------------------------------
 function pet(clientX) {
-  stopWalk();
+  stopWalk(true);
   mood.affection = clamp01(mood.affection + 0.12);
   if (sleeping) return wakeUp(true);
 
@@ -757,13 +764,14 @@ function pet(clientX) {
   // a letter in her mouth: she drops it for you; a note open: it's closed
   if (cat.letterAt === "mouth") return dropLetter(side);
   if (cat.letterAt === "open") return closeLetter();
-  // on her back she stays on her back; standing, she lies down for it
-  const standing = cat.pose === "stand";
-  const petted = lying() || standing ? "lie-petted" : onBack() ? "back-petted" : "sit-petted";
-  const ms = standing ? 3000 : 1900; // (lying down takes a moment)
+  // on her back she stays on her back; crouched (focused) she lies down for
+  // it; standing (or up on her feet in any other way) she sits down
+  const crouched = cat.pose === "crouch";
+  const petted = lying() || crouched ? "lie-petted" : onBack() ? "back-petted" : "sit-petted";
+  const ms = crouched ? 3000 : 1900; // (lying down takes a moment)
   feel(petted, ms, { tilt: (onBack() ? 5 : 10) * side });
   lockedUntil = Date.now() + ms;
-  if (standing) setTimeout(() => { if (lying() && !held && !sleeping && cat.state === "lie-petted") feel("lie-content", rand(6000, 10000)); }, ms);
+  if (crouched) setTimeout(() => { if (lying() && !held && !sleeping && cat.state === "lie-petted") feel("lie-content", rand(6000, 10000)); }, ms);
   cat.bump(0.6);
   const n = Math.random() < 0.5 ? 1 : 2;
   for (let i = 0; i < n; i++) cat.heart(side, i * rand(0.15, 0.3));
@@ -1024,7 +1032,7 @@ svg.addEventListener("pointerdown", (e) => {
     else closeLetter();
     return;
   }
-  stopWalk();
+  stopWalk(true);
   press = { x: e.screenX, y: e.screenY };
   // the pointer gets captured by the svg below, which would show the default
   // cursor: switch to the grabbing hand right away
