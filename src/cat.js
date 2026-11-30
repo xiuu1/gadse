@@ -49,6 +49,9 @@
     drift: 1, // idle head drift
     blinkEvery: 4.5, // average seconds between blinks
     saccade: 1, // how much the eyes wander on their own
+    tailTip: 0, // extra curl toward the tip only (+ = forward), walking
+    tailSway: 1, // walking: how much the tail swings along with the steps
+    chest: 0, // walking: 1 = chest out and up
     bounce: 1, // walking: how springy the step is (foot lift, bob, head nod)
     scratch: 0, // sitting: 1 = front legs up against the screen, scratching
   };
@@ -68,10 +71,11 @@
 
     // --- walking: side view on four legs, head turned toward us (the rig faces
     // right; cat.setFacing mirrors her, cat.setPace sets the leg speed)
-    walk: { pose: "walk", turn: 0.45, lookX: 2, eye: 1.02, rough: 0.9, earL: -2, earR: -4, tailAmp: 3.5, tailSpeed: 0.9, drift: 0.25, blinkEvery: 4, saccade: 0.5, breathe: 0.4 },
-    // proud: tail straight up with just the tip hooked, head held high, ears
-    // perked, a springy step
-    "walk-proud": { pose: "walk", turn: 0.4, lookX: 2.5, lookY: -1.5, hy: -7, eye: 1.04, rough: 0.85, earL: -10, earR: -12, tailBase: 52, tailCurl: -9, tailAmp: 2.5, tailSpeed: 0.8, bounce: 1.5, drift: 0.2, blinkEvery: 5, saccade: 0.4, breathe: 0.4 },
+    // at ease: head low, the tail trailing low and loose behind her
+    walk: { pose: "walk", turn: 0.45, lookX: 2, lookY: 1, hy: 9, eye: 1, rough: 0.9, earL: 5, earR: 4, tailAmp: 4, tailSpeed: 0.8, tailSway: 1, drift: 0.25, blinkEvery: 4, saccade: 0.5, breathe: 0.4 },
+    // proud: tail up like a flag, stiff, just the tip bent, chest out, head
+    // held high, ears perked, a springy step
+    "walk-proud": { pose: "walk", turn: 0.4, lookX: 2.5, lookY: -2, hy: -24, eye: 1.05, rough: 0.85, earL: -12, earR: -14, tailBase: 73, tailCurl: -3, tailTip: 1, tailAmp: 0.5, tailSpeed: 0.8, tailSway: 0.12, chest: 1, bounce: 1.9, drift: 0.2, blinkEvery: 5, saccade: 0.4, breathe: 0.4 },
     held: { pose: "sit", eye: 1.16, rough: 0.7, spark: 1, drift: 0, blinkEvery: 20, saccade: 0, tailAmp: 1.5, tailSpeed: 0.8, tailBase: -86, tailCurl: -9, earL: 10, earR: 10 },
 
     // --- lying: made for the flat pose. The ear lies flat to the side most of
@@ -195,11 +199,11 @@
       tiltScale: 0.25, depth: 0.35,
       shadow: [120, 100],
     },
-    // Side view, facing right: a potato of a cat. A high round rump, a soft dip
-    // along the back, a round chest under the head and a little belly sag
-    // between the legs. Body, legs and tail are drawn through a merge filter
-    // (furgoo) so they melt into one shape with soft joins, like the sitting
-    // silhouette. The big sitting head sits low on the chest (no neck), turned
+    // Side view, facing right: one soft, organic shape. The body has no outline
+    // of its own: every frame it's drawn from where the tail and legs are (see
+    // walkTorso), so the back runs on into the tail, the rump into the hind
+    // legs, the chest into the front legs, and the belly is one arch between
+    // them. All of it goes through a merge filter (furgoo). The big sitting head sits low on the chest (no neck), turned
     // three-quarters toward us so both ring eyes show.
     walk: {
       origin: [0, 0],
@@ -218,24 +222,25 @@
       ticks: [[-66, 20], [68, 17]],
       fangs: [1, 27, 1, 11],
       letter: [1, 30, 1.15],
-      body: "M44 153 C 44 132, 68 123, 86 130 C 102 136, 124 141, 146 139 C 170 136, 189 152, 187 174 C 186 191, 174 200, 160 201 C 144 202, 132 210, 112 210 C 94 210, 86 204, 72 204 C 54 204, 40 191, 40 173 C 40 165, 42 159, 44 153 Z",
+      // the few soft points the outline passes between legs and tail
+      torso: { rump: [42, 170], chest: [190, 168], nape: [146, 126], back: [98, 131], belly: 195 },
       bodyTop: 127,
       // legs: hip x, near or far side (far legs sit a touch higher), and where
       // in the stride they are. A lateral walk like a real cat: back left,
       // front left, back right, front right, each a quarter cycle apart.
       legs: [
-        { x: 80, far: true, phase: 0.5, hind: true },
-        { x: 167, far: true, phase: 0.75 },
-        { x: 70, far: false, phase: 0, hind: true },
-        { x: 156, far: false, phase: 0.25 },
+        { x: 76, far: true, phase: 0.5, hind: true },
+        { x: 170, far: true, phase: 0.75 },
+        { x: 66, far: false, phase: 0, hind: true },
+        { x: 160, far: false, phase: 0.25 },
       ],
       // leg width at the body and at the foot (near legs, far legs)
       legWidth: { near: [30, 16], far: [24, 13] },
       hip: 193, // hip/shoulder height (well inside the body, so they grow out of it)
       stride: 10, // how far a foot swings forward/back
       step: 6, // how high a foot lifts
-      // rises out of the rump, then hooks forward at the tip
-      tail: { base: [54, 141], angle: 236, curl: 8, curl2: 19, n: 10, len: 8.4, widths: [9, 15, 17] },
+      // trails out of the rump, rising in one easy curve
+      tail: { base: [57, 144], angle: 192, curl: 3, curl2: 11, n: 10, len: 8.4, widths: [9, 15, 17] },
       hearts: [150, 87],
       tiltScale: 0.6, depth: 1,
       shadow: [120, 80],
@@ -403,6 +408,35 @@
     );
   }
 
+  // The walking body: one closed outline through the tail and the legs.
+  // tail: { p, d, w } a point a little up the tail, its direction and width;
+  // hind, front: { l, r, y }, the outer edges of each pair of legs at the knee;
+  // at(x, y): moves a torso point along with the bobbing, rocking body
+  function walkTorso(P, tail, hind, front, at) {
+    const T = P.torso;
+    const [tx, ty] = tail.p, [dx, dy] = tail.d, h = tail.w / 2;
+    const on = (side, down) => `${f2(tx - dy * h * side - dx * down)} ${f2(ty + dx * h * side - dy * down)}`;
+    const q = (pt, ox = 0, oy = 0) => at(pt[0] + ox, pt[1] + oy).map(f2).join(" ");
+    const b = at((hind.r + front.l) / 2, T.belly)[1];
+    const gap = (front.l - hind.r) * 0.2;
+    // the rump and the chest lean along with the legs below them
+    const lean = (x, leg) => x + (leg - x) * 0.3;
+    const rump = [lean(T.rump[0], hind.l), T.rump[1]], chest = [lean(T.chest[0], front.r) + 8 * tail.proud, T.chest[1] - 4 * tail.proud];
+    const v = (x, y) => `${f2(x)} ${f2(y)}`;
+    return (
+      // down the back of the tail, over the rump, into the hind legs
+      `M${on(-1, 0)} C ${on(-1, 22)}, ${q(rump, 0, -18)}, ${q(rump)} ` +
+      `C ${q(rump, 0, 20)}, ${v(hind.l - 3, hind.y - 14)}, ${v(hind.l, hind.y)} L${v(hind.r, hind.y)} ` +
+      // the belly: one arch from leg to leg
+      `C ${v(hind.r + gap, b)}, ${v(front.l - gap, b)}, ${v(front.l, front.y)} L${v(front.r, front.y)} ` +
+      // up the front legs, the chest, and behind the head
+      `C ${v(front.r + 3, front.y - 14)}, ${q(chest, 0, 18)}, ${q(chest)} ` +
+      `C ${q(chest, 0, -24)}, ${q(T.nape, 22, 0)}, ${q(T.nape)} ` +
+      // along the back and up into the tail
+      `C ${q(T.back)}, ${on(1, 20)}, ${on(1, 0)} Z`
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // Pose transitions. Lying down: she sinks into herself and pours out into the
   // puddle. Getting up: the puddle gathers itself and she pops up. Both
@@ -505,7 +539,7 @@
     const bodySil = el("g", { class: "sil", filter: `url(#furgoo${id})` }, dangle);
     const tail = el("path", { class: "tail" }, bodySil);
     const tailTip = el("circle", { class: "tail-tip", r: P.tail.widths[2] / 2 }, bodySil);
-    const body = el("path", { class: "body", d: P.body }, bodySil);
+    const body = el("path", { class: "body", d: P.body || "" }, bodySil);
     // a neck hidden behind the head, joining it to the body, so no gap opens
     // when the head lifts or rolls (yawning, nodding)
     const neck = P.neckJoin ? el("path", { class: "neck" }, bodySil) : null;
@@ -1123,6 +1157,7 @@
     }
 
     function tailChain(P, stretch) {
+      const loose = P.legs ? clamp(pace / 25, 0, 1) * cur.tailSway : 0;
       const [ox, oy] = P.origin;
       const T = P.tail, W = T.wrap, F = T.flat;
       const [kn, k, kf] = tailMix(T); // k: wrapped around her, kf: flat on the floor
@@ -1142,8 +1177,11 @@
         const f = i / T.n;
         const wave = cur.tailAmp * f * Math.sin(tailPhase - i * 0.55) * (1 - 0.7 * k - 0.9 * kf);
         const flick = cur.wiggle * 6 * f * f * Math.sin(tailPhase * 2.3 - i * 0.9);
-        const curl = mix(curlOf(T, f, 0.35, 0.75) + cur.tailCurl, W && curlOf(W, f, 0.72, 0.95), F && curlOf(F, f, 0, 1));
-        a += (curl + wave + flick + sp.tailSwing.x * f * 0.35) * DEG;
+        const curl = mix(curlOf(T, f, 0.35, 0.75) + cur.tailCurl + (P.legs ? cur.tailTip * smooth(0.55, 0.85, f) : 0), W && curlOf(W, f, 0.72, 0.95), F && curlOf(F, f, 0, 1));
+        // walking: every stride sends a slow wave down the tail, each part
+        // following a beat after the one before it
+        const gaitWave = loose * f * (7.5 * Math.sin(walkPhase - i * 0.42) + 2 * Math.sin(2 * walkPhase - i * 0.6));
+        a += (curl + wave + flick + gaitWave + sp.tailSwing.x * f * 0.35) * DEG;
         x += Math.cos(a) * step;
         y += Math.sin(a) * step;
         pts.push([x, y]);
@@ -1158,7 +1196,7 @@
       const m = clamp(pace / 25, 0, 1);
       const b = m * cur.bounce; // springier or more shuffling, per walk state
       const w = walkPhase;
-      const pitch = 0.7 * m * Math.sin(2 * w - 0.6); // deg, + = nose down
+      const pitch = 0.7 * m * Math.sin(2 * w - 0.6) - 5.5 * cur.chest; // deg, + = nose down
       return {
         m,
         lift: b, // how high the feet come up
@@ -1194,6 +1232,7 @@
       // are drawn a little higher and thinner.
       const G = P.legs ? gait() : null;
       const bob = G ? G.bob : 0;
+      const pairs = { hind: [], front: [] }; // each leg's edges at the knee
       if (G) {
         P.legs.forEach((L, i) => {
           const a = walkPhase + L.phase * 2 * Math.PI;
@@ -1216,6 +1255,12 @@
               `A${f2(r)} ${f2(r)} 0 0 0 ${f2(fx + r)} ${f2(footY)} ` +
               `Q${f2(kx + wm / 2)} ${f2(ky)} ${f2(L.x + wt / 2)} ${f2(hipY)} Z`,
           );
+          const u = 0.6, along = (a, b, c) => (1 - u) ** 2 * a + 2 * u * (1 - u) * b + u * u * c;
+          pairs[L.hind ? "hind" : "front"].push({
+            l: along(L.x - wt / 2, kx - wm / 2, fx - r),
+            r: along(L.x + wt / 2, kx + wm / 2, fx + r),
+            y: along(hipY, ky, footY),
+          });
         });
       }
 
@@ -1248,10 +1293,7 @@
           );
         });
       }
-      const walkBody = G
-        ? `translate(0 ${f2(bob)}) rotate(${f2(G.pitch)} 120 170) translate(120 205) scale(${(1 + 0.6 * G.squash).toFixed(4)} ${(1 - G.squash).toFixed(4)}) translate(-120 -205) `
-        : "";
-      R.body.setAttribute("transform", `${walkBody}translate(${ox} ${oy}) translate(0 ${P.bodyTop}) scale(1 ${stretch.toFixed(4)}) translate(0 ${-P.bodyTop})`);
+      if (!G) R.body.setAttribute("transform", `translate(${ox} ${oy}) translate(0 ${P.bodyTop}) scale(1 ${stretch.toFixed(4)}) translate(0 ${-P.bodyTop})`);
 
       // tail: chain of segments
       const T = P.tail;
@@ -1265,6 +1307,20 @@
         return w0 * 2 * (f - 0.5) * (f - 1) - w1 * 4 * f * (f - 1) + w2 * 2 * f * (f - 0.5);
       });
       R.tail.setAttribute("d", ribbonPath(pts, widths));
+      if (G) {
+        // a soft max, so the outline doesn't jump when the legs pass each other
+        const most = (a, b) => (a + b + Math.hypot(a - b, 3)) / 2;
+        const pair = ([a, b]) => ({ l: -most(-a.l, -b.l), r: most(a.r, b.r), y: (a.y + b.y) / 2 });
+        const [p0, p, p1] = [pts[2], pts[3], pts[4]];
+        const l = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) || 1;
+        const c = Math.cos(G.pitch * DEG), n = Math.sin(G.pitch * DEG);
+        const at = (px, py) => {
+          const X = (px - 120) * (1 + 0.6 * G.squash), Y = (py - 205) * (1 - G.squash) + 35;
+          return [120 + X * c - Y * n, 170 + X * n + Y * c + bob];
+        };
+        const tailRoot = { p, d: [(p1[0] - p0[0]) / l, (p1[1] - p0[1]) / l], w: widths[3], proud: cur.chest };
+        R.body.setAttribute("d", walkTorso(P, tailRoot, pair(pairs.hind), pair(pairs.front), at));
+      }
       R.tailTip.setAttribute("r", f2(w2 / 2));
       R.tailTip.setAttribute("cx", f2(x));
       R.tailTip.setAttribute("cy", f2(y));
