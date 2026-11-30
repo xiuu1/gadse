@@ -94,8 +94,8 @@ function brainTick() {
     return feel("sit", rand(4000, 8000), { drift: 0.3, ...look });
   }
 
-  // done playing on her back: sits up, or rolls over and stays lying
-  if (onBack()) return feel(Math.random() < 0.6 ? "sit" : mood.affection > 0.5 ? "lie-content" : "lie", rand(4000, 8000));
+  // done playing on her back: she sits up (never straight into lying)
+  if (onBack()) return feel("sit", rand(4000, 8000));
 
   // has looked long enough: walks on, or does something else
   if (strollOn) {
@@ -1278,23 +1278,33 @@ let posed = false; // … because a state was picked (following the mouse ends t
 function devCommand(cmd) {
   const [kind, arg] = cmd.split(":");
   const hold = () => { stopWalk(); brainPaused = posed = true; lockedUntil = 0; };
+  // from her back she never goes straight into lying: she sits up first
+  const show = (name) => {
+    const lies = /^(lie|sleep)/.test(name);
+    if (lies && onBack()) {
+      cat.setState("sit");
+      setTimeout(() => { if (posed && !held && cat.state === "sit") show(name); }, 1100);
+      return;
+    }
+    sleeping = name.startsWith("sleep");
+    cat.setState(name);
+  };
   switch (kind) {
     case "state":
       // a walking state sends her on a real walk (even when roaming is off)
       if (arg === "walk-chase") return devCommand("chase");
       if (arg.startsWith("walk")) return devCommand(`walk:${arg}`);
       hold();
-      sleeping = arg.startsWith("sleep");
-      cat.setState(arg);
+      show(arg);
       break;
     case "sleep":
       hold();
-      sleeping = true;
-      cat.setState("sleep");
+      show("sleep");
       break;
     case "wake":
       brainPaused = false;
-      wakeUp(true);
+      if (onBack()) feel("sit", 4000);
+      else wakeUp(true);
       break;
     case "yawn":
       tryYawn(true);
@@ -1302,8 +1312,9 @@ function devCommand(cmd) {
     case "smack": {
       // only asleep: if she's awake, she goes to sleep first
       const awake = !sleeping;
+      const wait = !awake ? 0 : onBack() ? 3200 : 2000; // (from her back she sits up first)
       if (awake) devCommand("sleep");
-      setTimeout(() => cat.smack(), awake ? 2000 : 0);
+      setTimeout(() => cat.smack(), wait);
       break;
     }
     case "pet":
