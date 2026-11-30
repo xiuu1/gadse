@@ -107,7 +107,7 @@ function brainTick() {
   if (lying() && mood.energy < 0.28 && sleepy) return fallAsleep();
   if (!lying() && mood.energy < 0.42 && sleepy && Math.random() < 0.5) return feel("lie-tired", rand(6000, 10000));
   if (lying() && mood.energy > 0.65 && Math.random() < 0.3) return feel("sit", rand(3000, 6000));
-  const roam = !lying() && roamAllowed && !following;
+  const roam = !lying() && roamAllowed && !following; // (following: the preview can do both)
   // rarely she goes off for a while and comes back with a letter
   if (roam && lettersAllowed && mood.energy > 0.5 && now - lastOuting > OUTING_GAP && Math.random() < 0.05) {
     startOuting();
@@ -147,7 +147,8 @@ function fangTick() {
 }
 
 // ---------------------------------------------------------------------------
-// Roaming: when allowed (right-click menu → "Wander around"), she now and then
+// Roaming: when allowed (right-click menu → Mode → "Wander freely"; the other
+// modes are "Stay put" and "Follow the mouse"), she now and then
 // waddles a little way in any direction (left, right, up, down, diagonally),
 // staying on her screen. Anything you do to her (click, drag, menu) stops her.
 // ---------------------------------------------------------------------------
@@ -160,12 +161,13 @@ let walkStarting = false;
 async function loadSettings() {
   if (!TAURI) return;
   const s = await TAURI.core.invoke("get_settings");
-  roamAllowed = !!s.roam;
+  roamAllowed = s.mode === "wander";
   lettersAllowed = s.letters !== false;
   onTop = !!s.always_on_top;
-  setFollowing(!!s.follow);
+  setFollowing(s.mode === "follow");
   setSize(s.size || 1);
-  if (!roamAllowed || (!lettersAllowed && outing)) stopWalk();
+  // (following, she keeps going; only what doesn't fit the mode is dropped)
+  if ((!roamAllowed && !(walk && walk.follow)) || (!lettersAllowed && outing)) stopWalk();
 }
 
 // ---------------------------------------------------------------------------
@@ -369,7 +371,7 @@ function arrivedFrom(w) {
 }
 
 // ---------------------------------------------------------------------------
-// Following the mouse (right-click menu → "Follow the mouse", off by default).
+// Following the mouse (right-click menu → Mode → "Follow the mouse").
 // She walks after the pointer, runs when it's far away, turns gradually and
 // sits down near it (not under it). While it stays there she lives as always,
 // but doesn't stroll, chase or go for letters. Sitting or lying, she gets up
@@ -724,7 +726,6 @@ const NOTES = [
   "take a break.\ni'll guard the screen",
   "sorry about the scratches.\nnot sorry",
   "u are my favourite\nwarm spot",
-  "stretch. like me.\nall the way.",
 ];
 let noteBag = [];
 function pickNote() {

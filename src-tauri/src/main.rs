@@ -17,22 +17,36 @@ use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 struct Settings {
     /// true = cat floats above all windows, false = cat stays on the desktop (other windows cover it)
     always_on_top: bool,
-    /// true = she wanders around the screen now and then, false = she stays where you put her
-    roam: bool,
+    /// what she does with herself, see MODES
+    mode: String,
     /// true = now and then she goes off and comes back with a letter
     letters: bool,
-    /// true = she follows the mouse around her screen
-    follow: bool,
     /// how big she is, as a fraction of her full size (1.0 = full size, the largest;
     /// she starts out "Medium")
     size: f64,
     /// autostart is on by default: it gets switched on once, on the first run
     autostart_initialized: bool,
+    /// from before there were modes: only read, to pick the mode (see load_settings)
+    #[serde(skip_serializing)]
+    roam: Option<bool>,
+    #[serde(skip_serializing)]
+    follow: Option<bool>,
 }
+
+/// What she can be set to, and how it's called in the menu.
+const MODES: [(&str, &str); 3] = [("stay", "Stay put"), ("wander", "Wander freely"), ("follow", "Follow the mouse")];
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { always_on_top: true, roam: true, letters: true, follow: false, size: 0.85, autostart_initialized: false }
+        Self {
+            always_on_top: true,
+            mode: String::new(), // (load_settings fills it in)
+            letters: true,
+            size: 0.85,
+            autostart_initialized: false,
+            roam: None,
+            follow: None,
+        }
     }
 }
 
@@ -44,10 +58,22 @@ fn settings_path(app: &AppHandle) -> Option<PathBuf> {
 }
 
 fn load_settings(app: &AppHandle) -> Settings {
-    settings_path(app)
-        .and_then(|p| fs::read_to_string(p).ok())
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    let stored = settings_path(app).and_then(|p| fs::read_to_string(p).ok());
+    read_settings(stored.as_deref())
+}
+
+/// Settings from before there were modes say what she did with two switches.
+fn read_settings(stored: Option<&str>) -> Settings {
+    let mut settings: Settings = stored.and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default();
+    if !MODES.iter().any(|(id, _)| *id == settings.mode) {
+        settings.mode = match (settings.follow, settings.roam) {
+            (Some(true), _) => "follow",
+            (_, Some(false)) => "stay",
+            _ => "wander",
+        }
+        .into();
+    }
+    settings
 }
 
 fn save_settings(app: &AppHandle, settings: &Settings) {
@@ -119,21 +145,18 @@ fn set_on_top(app: &AppHandle, on_top: bool) {
     save_settings(app, &settings);
 }
 
-fn set_roam(app: &AppHandle, roam: bool) {
+fn set_mode(app: &AppHandle, mode: &str) {
+    if !MODES.iter().any(|(id, _)| *id == mode) {
+        return;
+    }
     let mut settings = load_settings(app);
-    settings.roam = roam;
+    settings.mode = mode.into();
     save_settings(app, &settings);
 }
 
 fn set_letters(app: &AppHandle, letters: bool) {
     let mut settings = load_settings(app);
     settings.letters = letters;
-    save_settings(app, &settings);
-}
-
-fn set_follow(app: &AppHandle, follow: bool) {
-    let mut settings = load_settings(app);
-    settings.follow = follow;
     save_settings(app, &settings);
 }
 
@@ -169,10 +192,12 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let autostart_enabled = app.autolaunch().is_enabled().unwrap_or(false);
 
     let on_top = CheckMenuItem::with_id(app, "on_top", "Always on top", true, settings.always_on_top, None::<&str>)?;
-    let roam = CheckMenuItem::with_id(app, "roam", "Wander around", true, settings.roam, None::<&str>)?;
+    let mode = Submenu::with_id(app, "mode", "Mode", true)?;
+    for (id, label) in MODES {
+        mode.append(&CheckMenuItem::with_id(app, format!("mode:{id}"), label, true, settings.mode == id, None::<&str>)?)?;
+    }
     let autostart = CheckMenuItem::with_id(app, "autostart", "Start with computer", true, autostart_enabled, None::<&str>)?;
     let letters = CheckMenuItem::with_id(app, "letters", "Bring letters", true, settings.letters, None::<&str>)?;
-    let follow = CheckMenuItem::with_id(app, "follow", "Follow the mouse", true, settings.follow, None::<&str>)?;
     let size = Submenu::with_id(app, "size", "Size", true)?;
     for (value, label) in SIZES {
         let checked = (settings.size - value).abs() < 0.01;
@@ -182,18 +207,17 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
     Menu::with_items(
         app,
-        &[&on_top, &roam, &follow, &letters, &size, &autostart, &PredefinedMenuItem::separator(app)?, &quit],
+        &[&mode, &on_top, &letters, &size, &autostart, &PredefinedMenuItem::separator(app)?, &quit],
     )
 }
 
 fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
     match event.id().as_ref() {
         "on_top" => set_on_top(app, !load_settings(app).always_on_top),
-        "roam" => set_roam(app, !load_settings(app).roam),
-        "follow" => set_follow(app, !load_settings(app).follow),
         "letters" => set_letters(app, !load_settings(app).letters),
         "autostart" => set_autostart(app, !app.autolaunch().is_enabled().unwrap_or(false)),
         "quit" => app.exit(0),
+        id if id.starts_with("mode:") => set_mode(app, &id["mode:".len()..]),
         id if id.starts_with("size:") => {
             if let Ok(v) = id["size:".len()..].parse::<f64>() {
                 set_size(app, v);
@@ -228,9 +252,8 @@ fn is_dev() -> bool {
 #[derive(Serialize)]
 struct SettingsView {
     always_on_top: bool,
-    roam: bool,
+    mode: String,
     letters: bool,
-    follow: bool,
     size: f64,
     autostart: bool,
 }
@@ -240,9 +263,8 @@ fn get_settings(app: AppHandle) -> SettingsView {
     let settings = load_settings(&app);
     SettingsView {
         always_on_top: settings.always_on_top,
-        roam: settings.roam,
+        mode: settings.mode,
         letters: settings.letters,
-        follow: settings.follow,
         size: settings.size,
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
     }
@@ -253,9 +275,8 @@ fn set_setting(app: AppHandle, key: String, value: serde_json::Value) {
     let on = value.as_bool().unwrap_or(false);
     match key.as_str() {
         "always_on_top" => set_on_top(&app, on),
-        "roam" => set_roam(&app, on),
+        "mode" => set_mode(&app, value.as_str().unwrap_or("")),
         "letters" => set_letters(&app, on),
-        "follow" => set_follow(&app, on),
         "size" => set_size(&app, value.as_f64().unwrap_or(1.0)),
         "autostart" => set_autostart(&app, on),
         _ => {}
@@ -361,6 +382,32 @@ fn surfaces() -> Vec<[i32; 3]> {
 #[tauri::command]
 fn quit(app: AppHandle) {
     app.exit(0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mode(stored: &str) -> String {
+        read_settings(Some(stored)).mode
+    }
+
+    #[test]
+    fn mode_from_settings() {
+        assert_eq!(read_settings(None).mode, "wander");
+        assert_eq!(mode("{}"), "wander");
+        assert_eq!(mode(r#"{"mode":"stay"}"#), "stay");
+        assert_eq!(mode(r#"{"mode":"follow"}"#), "follow");
+        assert_eq!(mode(r#"{"mode":"nonsense"}"#), "wander");
+        // from before there were modes
+        assert_eq!(mode(r#"{"roam":true}"#), "wander");
+        assert_eq!(mode(r#"{"roam":false}"#), "stay");
+        assert_eq!(mode(r#"{"roam":false,"follow":true}"#), "follow");
+        // a chosen mode wins over the old switches, which aren't written any more
+        assert_eq!(mode(r#"{"mode":"stay","roam":true,"follow":true}"#), "stay");
+        let json = serde_json::to_string(&read_settings(Some(r#"{"roam":false}"#))).unwrap();
+        assert!(json.contains(r#""mode":"stay""#) && !json.contains("roam"));
+    }
 }
 
 fn main() {

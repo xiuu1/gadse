@@ -158,7 +158,7 @@
       // back the ears fold back toward their roots (earRoot: their base line)
       // and sink a little (earDrop). roll: how far the head tilts to one side
       // (deg), back: how much shorter it looks tipped back (0..1).
-      yawn: { x: 1, y: 19, w: 25, h: 26, up: 14, eyeUp: 15, lift: 9, roll: 7, back: 0.2, earRoot: -22, earDrop: 7, chin: 42 },
+      yawn: { x: 1, y: 19, w: 21, h: 22, up: 12, eyeUp: 15, lift: 9, roll: 7, back: 0.2, earRoot: -22, earDrop: 7, chin: 42 },
       // the underside is drawn a touch lower on the left: the fur filter pulls
       // the right side down, so on screen it comes out flat on the floor
       body: "M-21 124 C -23 160, -30 196, -30 216 C -30 228, -25 231.8, -14 231.8 C -4 231.8, 4 230.6, 12 230.2 C 23 230, 30 229, 29.5 214 C 28 194, 22 160, 20 124 Z",
