@@ -41,6 +41,7 @@
     <div class="box">
       <label class="toggle">Always on top <input type="checkbox" id="set-top" /></label>
       <label class="toggle">Wander around <input type="checkbox" id="set-roam" /></label>
+      <label class="toggle">Follow the mouse <input type="checkbox" id="set-follow" /></label>
       <label class="toggle">Bring letters <input type="checkbox" id="set-letters" /></label>
       <label class="toggle">Size <input type="range" id="set-size" min="0.4" max="1" step="0.05" /></label>
       <label class="toggle">Start with computer <input type="checkbox" id="set-autostart" /></label>
@@ -53,7 +54,7 @@
         <button data-cmd="resume">Resume</button>
         <button data-cmd="home">Call home</button>
       </div>
-      <div class="muted">Triggering anything below pauses the brain so the state stays put.</div>
+      <div class="muted">Triggering anything below pauses the brain so the state stays put (following the mouse, until the mouse is gone).</div>
     </div>
 
     <h2>Sitting states</h2>
@@ -65,6 +66,18 @@
     <h2>Walking states</h2>
     <div class="box btns" id="states-walk"></div>
     <div class="muted">Sends her on a walk in that style (even when roaming is off).</div>
+    <div class="box btns" style="margin-top: 6px">
+      <button data-cmd="stroll:270">Stroll up</button>
+      <button data-cmd="stroll:315">up right</button>
+      <button data-cmd="stroll:0">right</button>
+      <button data-cmd="stroll:45">down right</button>
+      <button data-cmd="stroll:90">down</button>
+      <button data-cmd="stroll:135">down left</button>
+      <button data-cmd="stroll:180">left</button>
+      <button data-cmd="stroll:225">up left</button>
+    </div>
+    <div class="muted">That way, if there's room (up on a window only sideways).</div>
+
 
     <h2>Chase and play</h2>
     <div class="box btns">
@@ -147,9 +160,11 @@
         $("set-roam").checked = s.roam;
         $("set-autostart").checked = s.autostart;
         $("set-letters").checked = s.letters;
+        $("set-follow").checked = s.follow;
         $("set-size").value = s.size;
       }
       $("set-letters").onchange = (e) => invoke("set_setting", { key: "letters", value: e.target.checked });
+      $("set-follow").onchange = (e) => invoke("set_setting", { key: "follow", value: e.target.checked });
       $("set-size").onchange = (e) => invoke("set_setting", { key: "size", value: Number(e.target.value) });
       $("set-top").onchange = (e) => invoke("set_setting", { key: "always_on_top", value: e.target.checked });
       $("set-roam").onchange = (e) => invoke("set_setting", { key: "roam", value: e.target.checked });

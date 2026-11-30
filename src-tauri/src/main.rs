@@ -21,6 +21,8 @@ struct Settings {
     roam: bool,
     /// true = now and then she goes off and comes back with a letter
     letters: bool,
+    /// true = she follows the mouse around her screen
+    follow: bool,
     /// how big she is, as a fraction of her full size (1.0 = full size, the largest;
     /// she starts out "Medium")
     size: f64,
@@ -30,7 +32,7 @@ struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { always_on_top: true, roam: true, letters: true, size: 0.85, autostart_initialized: false }
+        Self { always_on_top: true, roam: true, letters: true, follow: false, size: 0.85, autostart_initialized: false }
     }
 }
 
@@ -129,6 +131,12 @@ fn set_letters(app: &AppHandle, letters: bool) {
     save_settings(app, &settings);
 }
 
+fn set_follow(app: &AppHandle, follow: bool) {
+    let mut settings = load_settings(app);
+    settings.follow = follow;
+    save_settings(app, &settings);
+}
+
 /// The sizes offered in the menu: full size is the largest.
 const SIZES: [(f64, &str); 4] = [(1.0, "Big"), (0.85, "Medium"), (0.7, "Small"), (0.55, "Tiny")];
 
@@ -164,6 +172,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let roam = CheckMenuItem::with_id(app, "roam", "Wander around", true, settings.roam, None::<&str>)?;
     let autostart = CheckMenuItem::with_id(app, "autostart", "Start with computer", true, autostart_enabled, None::<&str>)?;
     let letters = CheckMenuItem::with_id(app, "letters", "Bring letters", true, settings.letters, None::<&str>)?;
+    let follow = CheckMenuItem::with_id(app, "follow", "Follow the mouse", true, settings.follow, None::<&str>)?;
     let size = Submenu::with_id(app, "size", "Size", true)?;
     for (value, label) in SIZES {
         let checked = (settings.size - value).abs() < 0.01;
@@ -173,7 +182,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
     Menu::with_items(
         app,
-        &[&on_top, &roam, &letters, &size, &autostart, &PredefinedMenuItem::separator(app)?, &quit],
+        &[&on_top, &roam, &follow, &letters, &size, &autostart, &PredefinedMenuItem::separator(app)?, &quit],
     )
 }
 
@@ -181,6 +190,7 @@ fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
     match event.id().as_ref() {
         "on_top" => set_on_top(app, !load_settings(app).always_on_top),
         "roam" => set_roam(app, !load_settings(app).roam),
+        "follow" => set_follow(app, !load_settings(app).follow),
         "letters" => set_letters(app, !load_settings(app).letters),
         "autostart" => set_autostart(app, !app.autolaunch().is_enabled().unwrap_or(false)),
         "quit" => app.exit(0),
@@ -220,6 +230,7 @@ struct SettingsView {
     always_on_top: bool,
     roam: bool,
     letters: bool,
+    follow: bool,
     size: f64,
     autostart: bool,
 }
@@ -231,6 +242,7 @@ fn get_settings(app: AppHandle) -> SettingsView {
         always_on_top: settings.always_on_top,
         roam: settings.roam,
         letters: settings.letters,
+        follow: settings.follow,
         size: settings.size,
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
     }
@@ -243,6 +255,7 @@ fn set_setting(app: AppHandle, key: String, value: serde_json::Value) {
         "always_on_top" => set_on_top(&app, on),
         "roam" => set_roam(&app, on),
         "letters" => set_letters(&app, on),
+        "follow" => set_follow(&app, on),
         "size" => set_size(&app, value.as_f64().unwrap_or(1.0)),
         "autostart" => set_autostart(&app, on),
         _ => {}

@@ -6,7 +6,8 @@ A small chunky desktop cat for Windows and macOS.
 - It blinks, wanders around and falls asleep when ignored.
 - **Right-click** the cat for settings:
   - **Always on top**: on = above all windows, off = stays on the desktop behind your windows
-  - **Wander around**: on = now and then she gets up and walks a bit left or right along the line she sits on (on by default), off = she stays where you put her
+  - **Wander around**: on = now and then she gets up and strolls a bit somewhere on her screen, in any direction (on by default), off = she stays where you put her
+  - **Follow the mouse**: on = she follows your mouse around her screen (off by default)
   - **Start with computer**: autostart on login (on by default)
   - **Quit gadse**
 - Lost the cat? Start the app again and it walks back to the bottom-right corner.

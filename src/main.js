@@ -107,7 +107,7 @@ function brainTick() {
   if (lying() && mood.energy < 0.28 && sleepy) return fallAsleep();
   if (!lying() && mood.energy < 0.42 && sleepy && Math.random() < 0.5) return feel("lie-tired", rand(6000, 10000));
   if (lying() && mood.energy > 0.65 && Math.random() < 0.3) return feel("sit", rand(3000, 6000));
-  const roam = !lying() && roamAllowed;
+  const roam = !lying() && roamAllowed && !following;
   // rarely she goes off for a while and comes back with a letter
   if (roam && lettersAllowed && mood.energy > 0.5 && now - lastOuting > OUTING_GAP && Math.random() < 0.05) {
     startOuting();
@@ -148,13 +148,13 @@ function fangTick() {
 
 // ---------------------------------------------------------------------------
 // Roaming: when allowed (right-click menu → "Wander around"), she now and then
-// waddles a little way left or right along the line she's sitting on, staying
-// on her screen. Anything you do to her (click, drag, menu) stops her.
+// waddles a little way in any direction (left, right, up, down, diagonally),
+// staying on her screen. Anything you do to her (click, drag, menu) stops her.
 // ---------------------------------------------------------------------------
 let roamAllowed = !TAURI; // the browser preview always roams; the app asks the settings
 let lettersAllowed = true; // right-click menu → "Bring letters"
 let onTop = true;
-let walk = null; // { dir, x, y, toX, speed, t0, last }
+let walk = null; // { ux, uy, x, y, toX, toY, speed, t0, last }
 let walkStarting = false;
 
 async function loadSettings() {
@@ -163,6 +163,7 @@ async function loadSettings() {
   roamAllowed = !!s.roam;
   lettersAllowed = s.letters !== false;
   onTop = !!s.always_on_top;
+  setFollowing(!!s.follow);
   setSize(s.size || 1);
   if (!roamAllowed || (!lettersAllowed && outing)) stopWalk();
 }
@@ -184,16 +185,27 @@ function setSize(s) {
   stage.style.transform = size === 1 ? "" : `scale(${size})`;
 }
 
-// how far the window (mover coords, logical px) may go left and right so the
-// cat herself stays on screen; her box has some empty space on both sides.
-// Up on a window she stays on that window's top edge.
-async function walkBounds() {
+// how far the window (mover coords, logical px) may go left and right, up and
+// down so the cat herself stays on screen; her box has some empty space on both
+// sides. Up on a window she stays on that window's top edge.
+// roamedUp: she walked to the height she's at, so a window's top edge that
+// happens to be there isn't something she's standing on.
+let roamedUp = false;
+// free: the whole screen, even up on a window (following the mouse).
+async function walkBounds(free = false) {
   const slack = 12 * size; // her box has a little empty space at the ends
-  if (!win) return { min: -BOX_L - slack, max: window.innerWidth - BOX_L - BOX_W + slack };
+  const above = GROUND * (1 - size); // the empty top of the stage when she's smaller
+  if (!win) return {
+    min: -BOX_L - slack, max: window.innerWidth - BOX_L - BOX_W + slack,
+    minY: -above, maxY: window.innerHeight - GROUND,
+  };
   const a = await screenArea();
   if (!a) return null;
-  const b = { min: a.x / a.scale - PAD - BOX_L - slack, max: (a.x + a.w) / a.scale - PAD - BOX_L - BOX_W + slack };
-  const l = await ledge(a);
+  const b = {
+    min: a.x / a.scale - PAD - BOX_L - slack, max: (a.x + a.w) / a.scale - PAD - BOX_L - BOX_W + slack,
+    minY: a.y / a.scale - PAD - above, maxY: (a.y + a.h) / a.scale - PAD - GROUND,
+  };
+  const l = free || roamedUp ? null : await ledge(a);
   if (l) {
     b.min = Math.max(b.min, l.l + FOOTING * size - PAD - 120);
     b.max = Math.min(b.max, l.r - FOOTING * size - PAD - 120);
@@ -218,7 +230,35 @@ function chooseWalk() {
   return "walk";
 }
 
-async function startWalk(style, notice) {
+// where she strolls to from (x, y): usually toward some spot on her screen, a
+// good way there; sometimes just along the line she's on (always, up on a
+// window). heading (dev, degrees: 0 right, 90 down): that way.
+function strollTarget(b, x, y, heading) {
+  const flat = b.ledge || (heading == null && Math.random() < 0.3);
+  for (let i = 0; i < 12; i++) {
+    let dx, dy;
+    if (heading != null) {
+      dx = Math.cos((heading * Math.PI) / 180) * 1000;
+      dy = Math.sin((heading * Math.PI) / 180) * 1000;
+    } else {
+      dx = rand(b.min, b.max) - x;
+      dy = rand(b.minY, b.maxY) - y;
+    }
+    if (flat) dy = 0;
+    const far = Math.hypot(dx, dy);
+    if (far < 1) continue;
+    // as far as she likes, as far as there's room
+    const ux = dx / far, uy = dy / far;
+    let dist = heading == null ? Math.min(far, rand(130, 480) * size) : 400 * size;
+    if (Math.abs(ux) > 1e-6) dist = Math.min(dist, (ux > 0 ? b.max - x : x - b.min) / Math.abs(ux));
+    if (Math.abs(uy) > 1e-6) dist = Math.min(dist, (uy > 0 ? b.maxY - y : y - b.minY) / Math.abs(uy));
+    if (dist < 40 * size) continue;
+    return { ux, uy, dist };
+  }
+  return null;
+}
+
+async function startWalk(style, notice, heading) {
   if (style === "walk-chase") return startChase();
   if (style === "walk-run") return startRun();
   if (walk || walkStarting || chase) return;
@@ -229,21 +269,21 @@ async function startWalk(style, notice) {
     // things may have changed while we were asking
     if (!b || held || press || drag || sleeping || lying()) return;
     const x = clamp(mover.x, b.min, b.max);
-    const roomL = x - b.min, roomR = b.max - x;
-    if (roomL + roomR < 40 * size) return;
-    const dir = Math.random() * (roomL + roomR) < roomR ? 1 : -1; // more room, more likely
-    const dist = Math.min(dir > 0 ? roomR : roomL, rand(110, 420) * size);
-    if (dist < 30 * size) return;
+    const y = mover.y;
+    const s = strollTarget(b, x, y, heading);
+    if (!s) return;
+    const { ux, uy, dist } = s;
     leaveMarks();
     const kind = WALKS[style] ? style : chooseWalk();
-    const toX = x + dir * dist;
+    const toX = x + ux * dist, toY = y + uy * dist;
     // now and then something catches her attention on the way
-    if (notice || (dist > 90 * size && Math.random() < 0.25)) {
-      beginWalk(x, mover.y, x + dir * dist * rand(0.35, 0.7), kind, () => {
-        strollOn = Math.random() < 0.65 ? { toX, kind } : null;
+    if (notice || (heading == null && dist > 90 * size && Math.random() < 0.25)) {
+      const part = dist * rand(0.35, 0.7);
+      beginWalk(x, y, x + ux * part, kind, () => {
+        strollOn = Math.random() < 0.65 ? { toX, toY, kind } : null;
         takeNotice();
-      });
-    } else beginWalk(x, mover.y, toX, kind);
+      }, false, y + uy * part);
+    } else beginWalk(x, y, toX, kind, null, false, toY);
   } finally {
     walkStarting = false;
   }
@@ -251,7 +291,7 @@ async function startWalk(style, notice) {
 
 // Something catches her attention: she stops and stands there for a while,
 // ears up, looking. On a stroll she may walk on afterwards (strollOn).
-let strollOn = null; // { toX, kind }
+let strollOn = null; // { toX, toY, kind }
 function takeNotice() {
   feel("stand", rand(4500, 10000), { lookX: rand(-1.5, 2), lookY: rand(-3, 1), earL: -9, earR: -9, saccade: 0.4 });
 }
@@ -266,44 +306,58 @@ async function walkOn() {
     await mover.begin();
     if (!b || held || press || drag || cat.pose !== "stand") return;
     const x = clamp(mover.x, b.min, b.max), toX = clamp(s.toX, b.min, b.max);
-    if (Math.abs(toX - x) < 30 * size) return;
-    beginWalk(x, mover.y, toX, s.kind);
+    const y = mover.y, toY = b.ledge || Math.abs(s.toY - y) < 1 ? y : clamp(s.toY, b.minY, b.maxY);
+    if (Math.hypot(toX - x, toY - y) < 30 * size) return;
+    beginWalk(x, y, toX, s.kind, null, false, toY);
   } finally {
     walkStarting = false;
   }
 }
 
-// set off from x to toX in this walking style; onArrive (optional) decides
-// what she does when she gets there (otherwise she sits down)
-function beginWalk(x, y, toX, kind, onArrive, running) {
+// set off from (x, y) to (toX, toY) in this walking style; onArrive (optional)
+// decides what she does when she gets there (otherwise she sits down)
+function beginWalk(x, y, toX, kind, onArrive, running, toY = y) {
   const now = performance.now();
-  const dir = toX > x ? 1 : -1;
+  const far = Math.hypot(toX - x, toY - y) || 1;
+  const ux = (toX - x) / far, uy = (toY - y) / far;
+  // (straight up or down she keeps facing the way she does)
+  const dir = Math.abs(ux) < 0.1 ? cat.facing : ux > 0 ? 1 : -1;
+  if (Math.abs(toY - y) > 1) roamedUp = true;
   const W = WALKS[kind];
   walk = {
-    dir, x, y, toX, t0: now, last: now, onArrive,
+    ux, uy, x, y, toX, toY, t0: now, last: now, onArrive,
     speed: W.pxs || (28 + 18 * mood.energy) * W.speed,
     wait: running ? 300 : (W.wait ?? 550), // (already running: just coming around)
     speedUp: W.speedUp || 400, slowDown: W.slowDown || 25,
   };
   cat.setPace(0);
-  cat.setFacing(dir);
+  cat.setFacing(dir, uy);
   feel(kind, 1e9);
   requestAnimationFrame(walkStep);
 }
 
 function walkStep(now) {
   const w = walk;
-  if (!w) return;
+  if (!w || w.follow) return;
+  if (w.until) {
+    // there: she levels out on the spot before she sits down (or whatever)
+    w.last = now;
+    if (now < w.until) return void requestAnimationFrame(walkStep);
+    walk = null;
+    return arrivedFrom(w);
+  }
   const dt = Math.min(0.1, (now - w.last) / 1000);
   w.last = now;
   // first she gets up onto all fours (the pose change), then she sets off
   // and slows down for the last few steps
-  const ramp = clamp((now - w.t0 - w.wait) / w.speedUp, 0, 1) * clamp(Math.abs(w.toX - w.x) / (w.slowDown * size), 0.35, 1);
-  w.x += w.dir * w.speed * size * ramp * dt;
+  const ramp = clamp((now - w.t0 - w.wait) / w.speedUp, 0, 1) * clamp(Math.hypot(w.toX - w.x, w.toY - w.y) / (w.slowDown * size), 0.35, 1);
+  const go = w.speed * size * ramp * dt;
+  const arrived = go >= Math.hypot(w.toX - w.x, w.toY - w.y);
+  w.x = arrived ? w.toX : w.x + w.ux * go;
+  w.y = arrived ? w.toY : w.y + w.uy * go;
   cat.setPace(w.speed * ramp);
-  const arrived = w.dir > 0 ? w.x >= w.toX : w.x <= w.toX;
-  if (arrived) w.x = w.toX;
   mover.x = w.x;
+  mover.y = w.y;
   mover.moveTo(w.x, w.y);
   if (win) {
     // keep the click-through hit test in step with the moving window
@@ -311,11 +365,137 @@ function walkStep(now) {
     winInfo.y = Math.round(w.y * winInfo.scale);
   }
   if (arrived) {
-    walk = null;
     cat.setPace(0);
-    if (w.onArrive) w.onArrive();
-    else feel(Math.random() < 0.3 ? "sit-stare" : "sit", rand(4000, 8000));
+    if (Math.abs(w.uy) > 0.1) {
+      w.until = now + SETTLE;
+      if (w.onArrive) cat.setFacing(cat.facing); // (the other poses are side-on)
+      return void requestAnimationFrame(walkStep);
+    }
+    walk = null;
+    arrivedFrom(w);
   } else requestAnimationFrame(walkStep);
+}
+const SETTLE = 480; // ms to level out after walking up or down
+function arrivedFrom(w) {
+  if (w.onArrive) w.onArrive();
+  else feel(Math.random() < 0.3 ? "sit-stare" : "sit", rand(4000, 8000));
+}
+
+// ---------------------------------------------------------------------------
+// Following the mouse (right-click menu → "Follow the mouse", off by default).
+// She walks after the pointer, runs when it's far away, turns gradually and
+// sits down near it (not under it). While it stays there she lives as always,
+// but doesn't stroll, chase or go for letters. Sitting or lying, she gets up
+// again as soon as it's gone; only asleep she stays. Touching her interrupts
+// it; she carries on a moment later.
+// ---------------------------------------------------------------------------
+let following = false;
+const cursor = { x: null, y: null }; // px of the screen (the page in the preview), physical in the app
+if (!win) window.addEventListener("pointermove", (e) => { cursor.x = e.clientX; cursor.y = e.clientY; });
+
+// where her window should be so the pointer is at her body
+function followTarget() {
+  if (cursor.x == null) return null;
+  const s = win ? winInfo.scale : 1, p = win ? PAD : 0;
+  return [cursor.x / s - p - 120, cursor.y / s - p - GROUND + 60 * size];
+}
+
+const FOLLOW_STOP = 110, FOLLOW_GO = 180; // how near she stops, how far before she's off (px, full size)
+let farSince = 0; // since when the pointer has been too far away
+function setFollowing(on) {
+  if (on === following) return;
+  following = on;
+  farSince = 0;
+  if (!on && walk && walk.follow) stopWalk();
+  // a stroll, run or chase she's on is dropped for it (an outing isn't)
+  if (on && (walk || chase) && !outing) stopWalk();
+  if (on) strollOn = null;
+}
+setInterval(async () => {
+  if (!following || (brainPaused && !posed) || sleeping || cat.letterAt) return;
+  if (walk || walkStarting || held || press || drag || chase || outing || (Date.now() < lockedUntil && !dozing)) return;
+  const to = followTarget();
+  if (!to) return;
+  walkStarting = true;
+  try {
+    const b = await walkBounds(true);
+    await mover.begin();
+    if (!b || !following || held || press || drag || sleeping) return;
+    const x = clamp(to[0], b.min, b.max), y = clamp(to[1], b.minY, b.maxY);
+    const far = Math.hypot(x - mover.x, y - mover.y);
+    if (far < FOLLOW_GO * size) return void (farSince = 0); // close enough
+    farSince = farSince || Date.now();
+    if (Date.now() - farSince < 600) return; // is it staying away?
+    farSince = 0;
+    strollOn = null;
+    dozing = null;
+    brainPaused = posed = false;
+    if (lying() || onBack()) {
+      feel("sit", 1200);
+      lockedUntil = Date.now() + 1100;
+      farSince = 1; // (and then she's off at once)
+      return;
+    }
+    leaveMarks();
+    roamedUp = true;
+    const now = performance.now();
+    const angle = Math.atan2(y - mover.y, x - mover.x), ux = Math.cos(angle);
+    const dir = Math.abs(ux) < 0.1 ? cat.facing : ux > 0 ? 1 : -1;
+    walk = { follow: true, b, angle, dir, v: 0, x: mover.x, y: mover.y, t0: now, last: now };
+    cat.setPace(0);
+    cat.setFacing(dir, Math.sin(angle));
+    feel("walk", 1e9);
+    requestAnimationFrame(followStep);
+  } finally {
+    walkStarting = false;
+  }
+}, 200);
+
+function followStep(now) {
+  const w = walk;
+  if (!w || !w.follow) return;
+  const dt = Math.min(0.1, (now - w.last) / 1000);
+  w.last = now;
+  const to = followTarget();
+  const dx = clamp(to[0], w.b.min, w.b.max) - w.x, dy = clamp(to[1], w.b.minY, w.b.maxY) - w.y;
+  const far = Math.hypot(dx, dy);
+  // close enough: she levels out, then sits down (unless it's off again)
+  if (far < FOLLOW_STOP * size && !w.until) {
+    w.until = now + SETTLE;
+    w.v = 0;
+    cat.setPace(0);
+  }
+  if (w.until) {
+    if (far > FOLLOW_GO * size) w.until = 0;
+    else if (now < w.until) return void requestAnimationFrame(followStep);
+    else {
+      walk = null;
+      return feel("sit", rand(4000, 8000));
+    }
+  }
+  // she comes round gradually, in a curve
+  let off = Math.atan2(dy, dx) - w.angle;
+  off = Math.atan2(Math.sin(off), Math.cos(off));
+  w.angle += clamp(off, -2.6 * dt, 2.6 * dt);
+  const ux = Math.cos(w.angle), uy = Math.sin(w.angle);
+  if (ux * w.dir < -0.08) w.dir = -w.dir;
+  cat.setFacing(w.dir, uy);
+  // runs when it's far, slower in tight turns and the last bit
+  const running = lastState === "walk-run" ? far > 220 * size : far > 380 * size;
+  if (running !== (lastState === "walk-run")) feel(running ? "walk-run" : "walk", 1e9);
+  const want = (running ? 190 : 62) * Math.max(0.35, Math.cos(off)) * clamp((far - 85 * size) / (60 * size), 0.35, 1);
+  if (now - w.t0 > 550) w.v += clamp(want - w.v, -320 * dt, 220 * dt);
+  w.x = clamp(w.x + ux * w.v * size * dt, w.b.min, w.b.max);
+  w.y = clamp(w.y + uy * w.v * size * dt, w.b.minY, w.b.maxY);
+  cat.setPace(w.v);
+  mover.x = w.x;
+  mover.y = w.y;
+  mover.moveTo(w.x, w.y);
+  if (win) {
+    winInfo.x = Math.round(w.x * winInfo.scale);
+    winInfo.y = Math.round(w.y * winInfo.scale);
+  }
+  requestAnimationFrame(followStep);
 }
 
 // stop right where she is (and sit down); returns whether she was walking.
@@ -709,12 +889,16 @@ function tryYawn(force) {
   return true;
 }
 
+let dozing = null; // just dozing off (following the mouse she still gets up)
 function fallAsleep() {
+  const doze = (dozing = {});
   feel("lie-tired", 3200);
   lockedUntil = Date.now() + 3200;
   setTimeout(() => tryYawn(), 300); // one last big yawn, then she dozes off
   setTimeout(() => {
-    if (held || !lying()) return;
+    const still = dozing === doze;
+    if (still) dozing = null;
+    if (!still || held || !lying()) return;
     sleeping = true;
     // curled up with the tail around her, or all stretched out with it flat
     cat.setState(Math.random() < 0.5 ? "sleep" : "sleep-flat");
@@ -797,6 +981,7 @@ function startHeld() {
   if (cat.letterAt === "floor") cat.pickUpLetter();
   else if (cat.letterAt === "open") cat.closeLetter();
   held = true;
+  roamedUp = false;
   wasSleeping = sleeping;
   sleeping = false;
   svg.classList.add("held");
@@ -990,6 +1175,8 @@ async function hoverLoop() {
     }
     try {
       const c = await TAURI.window.cursorPosition();
+      cursor.x = c.x;
+      cursor.y = c.y;
       const x = (c.x - winInfo.x) / winInfo.scale;
       const y = (c.y - winInfo.y) / winInfo.scale;
       setIgnore(!overCat(x, y));
@@ -1096,6 +1283,7 @@ svg.addEventListener("contextmenu", (e) => {
   e.preventDefault();
   press = null;
   stopWalk();
+  if (following) lockedUntil = Date.now() + 5000; // (while you choose)
   if (TAURI) TAURI.core.invoke("show_menu");
 });
 
@@ -1105,10 +1293,11 @@ svg.addEventListener("contextmenu", (e) => {
 // "Resume brain" to let her decide on her own again.
 // ---------------------------------------------------------------------------
 let brainPaused = false;
+let posed = false; // … because a state was picked (following the mouse ends that; a plain pause stays)
 
 function devCommand(cmd) {
   const [kind, arg] = cmd.split(":");
-  const hold = () => { stopWalk(); brainPaused = true; lockedUntil = 0; };
+  const hold = () => { stopWalk(); brainPaused = posed = true; lockedUntil = 0; };
   switch (kind) {
     case "state":
       // a walking state sends her on a real walk (even when roaming is off)
@@ -1152,6 +1341,7 @@ function devCommand(cmd) {
       break;
     case "pause":
       brainPaused = !brainPaused;
+      posed = false;
       if (brainPaused) stopWalk();
       break;
     case "notice": // …on which something catches her attention
@@ -1160,6 +1350,15 @@ function devCommand(cmd) {
       brainPaused = false;
       lockedUntil = 0;
       const go = () => (kind === "notice" ? startWalk(null, true) : startWalk(arg));
+      if (sleeping || lying() || onBack()) { sleeping = false; feel("sit", 1200); setTimeout(go, 1100); }
+      else go();
+      break;
+    }
+    case "stroll": { // a stroll that way now (degrees: 0 right, 90 down, 180 left, 270 up)
+      stopWalk();
+      brainPaused = false;
+      lockedUntil = 0;
+      const go = () => startWalk(null, false, Number(arg));
       if (sleeping || lying() || onBack()) { sleeping = false; feel("sit", 1200); setTimeout(go, 1100); }
       else go();
       break;
@@ -1242,6 +1441,8 @@ async function screenArea() {
 async function goHome() {
   if (!win) return;
   stopWalk();
+  if (following) lockedUntil = Date.now() + 5000; // (stays a moment)
+  roamedUp = false;
   leaveMarks();
   await mover.idle();
   const a = await screenArea();
@@ -1274,8 +1475,8 @@ async function goHome() {
 
 // handy for previewing: GadseDebug.cat.setState("lie-watch"), GadseDebug.mood.energy = 0.2
 window.GadseDebug = {
-  mood, cat, dev: devCommand, walk: startWalk, outing: startOuting, setSize,
+  mood, cat, dev: devCommand, walk: startWalk, get at() { return [mover.x, mover.y]; }, outing: startOuting, setSize,
   chase: startChase, get chasing() { return chase && chase.phase; },
-  get walking() { return !!walk; }, get sleeping() { return sleeping; },
+  get walking() { return !!walk; }, get following() { return following; }, follow: setFollowing, get sleeping() { return sleeping; },
   get outing_() { return outing && outing.phase; }, get letter() { return cat.letterAt; },
 };

@@ -1,0 +1,115 @@
+<!doctype html>
+<!-- Dev-only: strolling in every direction. Top: live, one cat per direction,
+     the dotted ground passing under her as it would on screen (her feet should
+     stay put on it while they're down).
+     ?live=0: frame by frame instead (held, so it can be checked in a hidden tab).
+     ?live=0&sitting=1: setting off and arriving, frame by frame.
+     ?state=: another walk; ?pace=: another speed. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>gadse – strolling in every direction</title>
+    <link rel="stylesheet" href="../src/styles.css" />
+    <style>
+      html, body { overflow: auto; background: #e9e6e1; font: 12px system-ui, sans-serif; color: #3a332c; }
+      .row { display: grid; grid-template-columns: repeat(5, 250px); gap: 4px; padding: 4px; }
+      .cell { background: #f3f1ed radial-gradient(#cfc7bb 1.2px, transparent 1.4px) 0 0 / 24px 24px; padding-bottom: 4px; }
+      .art { width: 250px; height: 267px; margin: 0 5px; }
+    </style>
+  </head>
+  <body>
+    <script>
+      let q = [];
+      const params = new URLSearchParams(location.search);
+      const live = params.get("live") !== "0";
+      const raf = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (cb) => q.push(cb);
+    </script>
+    <script src="../src/cat.js"></script>
+    <script>
+      const state = params.get("state") || "walk", pace = Number(params.get("pace")) || 42;
+      const HEADINGS = [[0, "right"], [25, "down a little"], [45, "down right"], [70, "steep down"], [90, "straight down"], [135, "down left"], [-25, "up a little"], [-45, "up right"], [-70, "steep up"], [-90, "straight up"], [-135, "up left"]];
+      const SCALE = 250 / 240; // the art is drawn a touch larger than 1:1
+      function make(row, deg, label) {
+        const c = document.createElement("div");
+        c.className = "cell";
+        c.innerHTML = `<div class="art"></div>${label}`;
+        row.appendChild(c);
+        const cat = GadseRig.create(c.firstChild, { state });
+        const ux = Math.cos((deg * Math.PI) / 180), uy = Math.sin((deg * Math.PI) / 180);
+        const dir = ux < -0.1 ? -1 : 1;
+        cat.setFacing(dir, uy);
+        cat.setPace(pace);
+        // the ground going by
+        const ground = (ms) => {
+          const d = ((pace * ms) / 1000) * SCALE;
+          c.style.backgroundPosition = `${-ux * d}px ${-uy * d}px`;
+        };
+        return { cat, ground, ux, uy, dir };
+      }
+      const newRow = (title) => {
+        if (title) document.body.insertAdjacentHTML("beforeend", `<div style="padding:8px 8px 0"><b>${title}</b></div>`);
+        const r = document.createElement("div");
+        r.className = "row";
+        document.body.appendChild(r);
+        return r;
+      };
+      const base = performance.now();
+      const N = 5, gap = 120;
+      let at = 0; // (never goes back, or the cats would)
+      const advance = (ms) => { at = Math.max(at, performance.now()); for (const end = at + ms; at < end; ) { at += 16; const f = q; q = []; f.forEach((g) => g(at)); } };
+      if (live) {
+        const row = newRow("Live");
+        window.walkers = HEADINGS.map(([deg, label]) => make(row, deg, `${deg}° ${label}`));
+        // one clock for her and the ground (it doesn't skip ahead while the tab
+        // is hidden); she's already under way when the page opens
+        let clock = base, gone = 0;
+        const step = (ms) => { for (let n = 0; n < ms; n += 16) { clock += 16; gone += 16; const f = q; q = []; f.forEach((g) => g(clock)); } };
+        window.stepAll = (ms) => { step(ms); walkers.forEach((w) => w.ground(gone)); };
+        stepAll(1600);
+        let last = null, owed = 0;
+        raf(function loop(now) {
+          owed += Math.min(50, last == null ? 0 : now - last);
+          last = now;
+          while (owed >= 16) { stepAll(16); owed -= 16; }
+          raf(loop);
+        });
+      } else if (params.get("sitting")) {
+        // from sitting into walking, and from walking into another pose (as in main.js)
+        const seq = (title, kind, deg, times) => {
+          const row = newRow(title);
+          for (const ms of times) {
+            const w = make(row, deg, `${ms} ms`);
+            if (kind === "start") {
+              w.cat.setState("sit"); w.cat.setPace(0); w.cat.setFacing(w.dir); advance(1800);
+              w.cat.setFacing(w.dir, w.uy); w.cat.setState(state); advance(Math.min(ms, 550));
+              for (let t = 550; t < ms; t += 16) { w.cat.setPace(pace * Math.min(1, (t - 550) / 400)); advance(16); }
+            } else {
+              advance(1800);
+              w.cat.setPace(0); advance(Math.min(ms, 480));
+              if (ms > 480) { w.cat.setState(kind); advance(ms - 480); }
+            }
+            q = []; // held there
+          }
+        };
+        const S = [100, 450, 700, 800, 1500], E = [0, 120, 360, 720, 1300];
+        seq("sit, then up", "start", -90, S);
+        seq("sit, then down", "start", 90, S);
+        seq("up, then sit", "sit", -90, E);
+        seq("down, then sit", "sit", 90, E);
+        seq("up right, then lie", "lie", -60, E);
+        seq("down left, then stand", "stand", 120, E);
+      } else {
+        for (const [deg, label] of HEADINGS) {
+          const row = newRow(`${deg}° ${label}`);
+          for (let i = 0; i < N; i++) {
+            const w = make(row, deg, `${i * gap} ms`);
+            advance(1600 + i * gap);
+            w.ground(i * gap);
+            q = []; // held there
+          }
+        }
+      }
+    </script>
+  </body>
+</html>

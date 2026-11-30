@@ -14,7 +14,7 @@
 //   cat.grab(clientX, clientY, target) before setHeld: where she's held
 //   cat.setHeld(bool), cat.setVelocity(vx, vy)   (px/s while held)
 //   cat.footDrop(), cat.fall(dy, onMove)   (letting go: she drops onto a spot below her feet)
-//   cat.setFacing(dir), cat.setPace(pxPerSec)   (walking; the other side-on poses face that way too)
+//   cat.setFacing(dir, steep), cat.setPace(pxPerSec)   (walking; the other side-on poses face that way too)
 //   cat.yawn() (sitting or lying; false if she can't right now)
 //   cat.smack() (asleep: smacks her lips; false if she's awake)
 //   cat.setLetter(bool, instant?), cat.dropLetter(), cat.pickUpLetter()   (a letter in her mouth / on the floor)
@@ -534,6 +534,26 @@
     return { d, hw, h, fangs };
   }
 
+  // the convex hull of some points, as a closed soft outline
+  function hullPath(pts) {
+    const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const half = (list) => {
+      const h = [];
+      for (const q of list) {
+        while (h.length > 1) {
+          const [a, b] = [h[h.length - 2], h[h.length - 1]];
+          if ((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) > 0) break;
+          h.pop();
+        }
+        h.push(q);
+      }
+      h.pop();
+      return h;
+    };
+    const h = [...half(p), ...half(p.reverse())];
+    return "M" + h.map((q) => `${f2(q[0])} ${f2(q[1])}`).join(" L") + " Z";
+  }
+
   // a filled limb along a quadratic curve from (x0,y0) via (cx,cy) to (x1,y1),
   // w0 wide at the start and w1 at the end, with a round end
   function taper(x0, y0, cx, cy, x1, y1, w0, w1) {
@@ -565,19 +585,19 @@
     const gap = (front.l - hind.r) * 0.2;
     // the rump and the chest lean along with the legs below them
     const lean = (x, leg) => x + (leg - x) * 0.3;
-    const rump = [lean(T.rump[0], hind.l), T.rump[1]], chest = [lean(T.chest[0], front.r) + 8 * tail.proud, T.chest[1] - 4 * tail.proud];
+    const rump = [lean(T.rump[0], hind.l) - tail.round * 0.4 + tail.haul, T.rump[1] - tail.round], chest = [lean(T.chest[0], front.r) + 8 * tail.proud, T.chest[1] - 4 * tail.proud];
     const v = (x, y) => `${f2(x)} ${f2(y)}`;
     return (
       // down the back of the tail, over the rump, into the hind legs
       `M${on(-1, 0)} C ${on(-1, 22)}, ${q(rump, 0, -18)}, ${q(rump)} ` +
-      `C ${q(rump, 0, 20)}, ${v(hind.l - 3, hind.y - 14)}, ${v(hind.l, hind.y)} L${v(hind.r, hind.y)} ` +
+      `C ${q(rump, 0, 20)}, ${v(hind.l - 3, hind.yl - 14)}, ${v(hind.l, hind.yl)} L${v(hind.r, hind.yr)} ` +
       // the belly: one arch from leg to leg
-      `C ${v(hind.r + gap, b)}, ${v(front.l - gap, b)}, ${v(front.l, front.y)} L${v(front.r, front.y)} ` +
+      `C ${v(hind.r + gap, b)}, ${v(front.l - gap, b)}, ${v(front.l, front.yl)} L${v(front.r, front.yr)} ` +
       // up the front legs, the chest, and behind the head
-      `C ${v(front.r + 3, front.y - 14)}, ${q(chest, 0, 18)}, ${q(chest)} ` +
+      `C ${v(front.r + 3, front.yr - 14)}, ${q(chest, 0, 18)}, ${q(chest)} ` +
       `C ${q(chest, 0, -24)}, ${q(T.nape, 22, 0)}, ${q(T.nape)} ` +
       // along the back and up into the tail
-      `C ${q(T.back)}, ${on(1, 20)}, ${on(1, 0)} Z`
+      `C ${q(T.back, tail.haul * 0.8, -tail.haul * 0.3)}, ${on(1, 20)}, ${on(1, 0)} Z`
     );
   }
 
@@ -690,6 +710,9 @@
     const body = el("path", { class: "body", d: P.body || "" }, bodySil);
     // her thickness, only there while she's turning around
     const front = (P.front || []).map(() => el("ellipse", { class: "body", rx: 0, ry: 0 }, bodySil));
+    // walking up or down: one trunk around her rump, chest and hips
+    const trunk = P.legs ? el("path", { class: "body" }, bodySil) : null;
+    const nape = P.legs ? el("path", { class: "body" }, bodySil) : null; // … and walking up, her neck
     // a neck hidden behind the head, joining it to the body, so no gap opens
     // when the head lifts or rolls (yawning, nodding)
     const neck = P.neckJoin ? el("path", { class: "neck" }, bodySil) : null;
@@ -766,7 +789,7 @@
       arms.sil = armSil;
     }
 
-    return { P, root, dangle, tail, tailTip, body, front, skull, morph, shape: 0, side: 0, neck, legs, limbs, feet, arms, head, earGroup, ears, face, eyes, ticks, tickEls: [...ticks.children], fangs, letter, mouth };
+    return { P, root, dangle, tail, tailTip, body, front, trunk, nape, skull, morph, shape: 0, side: 0, neck, legs, limbs, feet, arms, head, earGroup, ears, face, eyes, ticks, tickEls: [...ticks.children], fangs, letter, mouth };
   }
 
 
@@ -1110,6 +1133,21 @@
     let pace = 40; // walking speed (px/s) the legs keep up with
     let gaitPace = 40; // the same, running out softly when she stops
     let facing = 1;
+    // walking up or down the screen: how steep (-1 straight up … 1 straight down)
+    let slope = 0;
+    // going down she comes toward us, going up she turns away: how much of her
+    // length still shows sideways (never quite none of it, so it's clear which
+    // way she faces), and what that is as a place between facing right (1) and
+    // left (-1), see yaw
+    // Standing still (getting up, about to sit down) she's level, seen straight
+    // on like in every other pose, so they share one floor; from behind she's
+    // come round to the side again. She only tips over once she's walking.
+    const still = () => pose !== "walk" || !!trans || pace <= 0;
+    const leanC = (s = slope > 0 || !still() ? slope : 0) => {
+      if (!s || (pose !== "walk" && pose !== "sit")) return 1;
+      return Math.max(0.15, Math.sqrt(1 - s * s));
+    };
+    const faceTo = () => (facing * Math.asin(leanC()) * 2) / Math.PI;
     const vel = { x: 0, y: 0 };
     // where she was grabbed (scene coords) and by what: "head" | "body"
     let grip = { part: "head", x: 120, y: 54, from: "sit" };
@@ -1123,6 +1161,7 @@
       // which way she faces: 1 = right, 0 = toward us, -1 = left. Turning
       // around the head goes first, the body follows, the tail comes last
       headFace: { x: 1, v: 0 }, face: { x: 1, v: 0 }, tailFace: { x: 1, v: 0 },
+      slope: { x: 0, v: 0 }, // how steeply she walks (eased), see slope
       offX: { x: 0, v: 0 }, // moves the grabbed point under the hand
       offY: { x: 0, v: 0 },
       sag: { x: 0, v: 0 }, // 1 = held around the belly like a sack
@@ -1392,11 +1431,15 @@
       // so this rate keeps the feet from skating over the ground
       gaitPace = pace >= gaitPace ? pace : pace + (gaitPace - pace) * Math.exp(-dt * 14);
       walkPhase += (dt * gaitPace * Math.PI) / (2 * strideNow());
-      spring(sp.headFace, facing, 85, 17, dt);
-      spring(sp.face, facing, 52, 13, dt);
-      spring(sp.tailFace, facing, 34, 8, dt);
+      const to = faceTo();
+      spring(sp.headFace, slope < 0 ? facing : to, 85, 17, dt); // (away: see gone)
+      spring(sp.face, to, 52, 13, dt);
+      spring(sp.tailFace, to, 34, 8, dt);
+      if (still()) spring(sp.slope, 0, 110, 21, dt);
+      else spring(sp.slope, slope, 52, 14.4, dt);
       // little steps on the spot as she comes around
-      walkPhase += dt * 13 * Math.sin(yaw(sp.face.x)) * (1 - clamp(gaitPace / 25, 0, 1));
+      const coming = Math.max(0, Math.sin(yaw(sp.face.x)) - Math.sin(yaw(to)));
+      walkPhase += dt * 13 * coming * (1 - clamp(gaitPace / 25, 0, 1));
 
       yawnFrame(dt);
       smackFrame();
@@ -1725,10 +1768,34 @@
       // are drawn a little higher and thinner.
       const G = P.legs ? gait() : null;
       const bob = G ? G.bob : 0;
+      // walking up or down the screen we look at her from above: what's ahead
+      // on her way is further down (or up) the screen. tip: px down per px
+      // ahead; her lowest feet stay on the ground line (raise). away: she's
+      // seen from behind (0..1)
+      const down = G ? clamp(sp.slope.x, -1, 1) : 0;
+      const tip = (down > 0 ? 0.6 : 0.5) * down, raise = -44 * Math.abs(tip) - 11 * Math.abs(down);
+      const plane = (x) => (x - 120) * tip;
+      // and from above she's not as tall (flatK; flat: where a height ends up)
+      // Going up she keeps her side-view body for long, so her height hardly
+      // changes, and only close to straight up (rear) is she seen from behind.
+      const steep = Math.abs(down), up01 = smooth(0, 0.35, -down), rear = smooth(0.55, 0.98, -down);
+      const tilt01 = down > 0 ? steep : rear;
+      const flatK = 1 - (down > 0 ? 0.42 * steep ** 1.3 : 0.2 * rear);
+      const flat = (y) => ground - (ground - y) * flatK - 9 * tilt01;
+      const apart = down > 0 ? smooth(0, 0.5, steep) : rear; // the legs are seen one by one
+      const away = smooth(0.02, 0.4, -down);
       const pairs = { hind: [], front: [] }; // each leg's edges at the knee
+      const trunkPts = []; // what the trunk reaches around
+      // running up, her rump goes along with her hind legs (or it'd stick out
+      // behind them when she gathers them under her): how far, seen on screen
+      const soft = (v) => (v + Math.hypot(v, 12)) / 2 - 2; // (only forward, easing in)
+      const haul = { x: 0, y: 0, run: up01 * clamp(cur.run, 0, 1) };
       if (G) {
         const rk = clamp(cur.run, 0, 1);
         const stride = strideNow(), stepUp = lerp(P.step, P.runStep, rk);
+        // walking up or down the screen the feet step along the path (so they
+        // don't skate): this much of a step goes down, and sideways
+        const across = Math.sqrt(1 - down * down) * Math.min(1, V.c / leanC(down));
         P.legs.forEach((L, i) => {
           // (facing left it's her other legs that are near us: each leg on
           // screen keeps its own step all the way round)
@@ -1736,35 +1803,53 @@
           const a = walkPhase + lerp(S.phase, S.gallop, rk) * 2 * Math.PI;
           const lift = Math.max(0, Math.sin(a));
           // the foot swings forward a bit faster than it pushes back
-          const fx = L.x - stride * Math.cos(a + 0.35 * Math.sin(a)) * G.m;
-          const up = stepUp * lift * lift * (3 - 2 * lift) * Math.max(G.lift, 0.9 * V.s);
+          const swing = -stride * Math.cos(a + 0.35 * Math.sin(a)) * G.m;
+          const fx = L.x + swing;
+          // galloping up or down the screen the hips go along with a long step
+          // (or the legs would lie flat)
+          const ride = 0.6 * rk * smooth(0, 0.3, steep);
+          const up = (1 - ride) * stepUp * lift * lift * (3 - 2 * lift) * Math.max(G.lift, 0.9 * V.s);
           // the hip/shoulder rides with the body and rolls up with its leg
           // (from the front left and right are alike, the hind feet further away)
-          const far = lerp(L.far ? 1 : 0, 0.5, V.s), behind = L.hind ? 5 * V.s : 0;
-          const hipY = P.hip - 4 * far + bob + G.dy(L.x) * V.c - up * 0.15;
-          const footY = ground - 8 - 3 * far * V.c - behind - up;
+          const far = lerp(L.far ? 1 : 0, 0.5, V.s), behind = L.hind ? 5 * V.s * (1 - Math.min(1, 2 * Math.abs(down))) : 0;
+          const hipY = flat(P.hip) - 4 * far * flatK + bob + G.dy(L.x) * V.c - up * 0.15 + ride * swing * down;
+          const footY = ground - 8 - 3 * far * V.c - behind - up + swing * down;
           // soft knees: hind legs bend back, front legs forward, more when lifted
-          const kx = (L.x + fx) / 2 + (L.hind ? -1 : 1) * (2 + 3.5 * lift * G.m);
+          const bend = (L.hind ? -1 : 1) * (2 + 3.5 * lift * G.m);
+          const kx = (L.x + fx) / 2 + bend;
           const ky = (hipY + footY) / 2;
           // a stubby drumstick: wide where it meets the body, a round foot
           const { near: wn, far: wf } = P.legWidth;
-          const wt = lerp(wn[0], wf[0], far) * (1 - 0.3 * V.s), wb = lerp(wn[1], wf[1], far);
+          const wt = lerp(lerp(wn[0], wf[0], far) * (1 - 0.3 * V.s), lerp(wn[1], wf[1], far) + 3 + 16 * ride, tilt01), wb = lerp(wn[1], wf[1], far);
           const wm = (wt + wb) / 2, r = wb / 2;
           // where it's seen; her near side comes around to the left
           // (the hips stay tucked inside her body)
-          const z = (L.far ? 1 : -1) * (L.hind ? 20 : 17) * V.s, tuck = L.hind ? 14 * V.s * V.c : 0;
-          const tx = turned(L.x) + z * 0.6 + tuck, tk = turned(kx) + z * 0.85 + tuck * 0.6, tf = turned(fx) + z;
+          // (from behind to the right)
+          const z = (L.far ? 1 : -1) * (L.hind ? 20 : 17) * V.s * (1 - 2 * away), tuck = L.hind ? lerp(14 * V.s * V.c, -9 * (1 - rear) * V.c, up01) : 0;
+          const tx = turned(L.x) + ride * swing * across + z * lerp(0.6, 0.9, tilt01) + tuck * (1 - tilt01), tf = turned(L.x) + swing * across + z + Math.min(0, tuck);
+          const tk = turned(L.x + bend) + swing * across * (0.5 + ride / 2) + z * lerp(0.85, 0.95, tilt01) + tuck * 0.6 * (1 - tilt01);
+          // from above her far feet are further up the screen
+          if (L.hind) {
+            haul.x += 0.5 * haul.run * soft(swing + 4) * across;
+            haul.y += 0.25 * haul.run * soft(swing + 4) * down;
+          }
+          const at = plane(L.x), off = (L.far ? -9 : 0) * Math.abs(down) * V.c;
           R.legs[i].setAttribute(
             "d",
-            `M${f2(tx - wt / 2)} ${f2(hipY)} Q${f2(tk - wm / 2)} ${f2(ky)} ${f2(tf - r)} ${f2(footY)} ` +
-              `A${f2(r)} ${f2(r)} 0 0 0 ${f2(tf + r)} ${f2(footY)} ` +
-              `Q${f2(tk + wm / 2)} ${f2(ky)} ${f2(tx + wt / 2)} ${f2(hipY)} Z`,
+            `M${f2(tx - wt / 2)} ${f2(hipY + at + off / 2)} Q${f2(tk - wm / 2)} ${f2(ky + at + off / 2)} ${f2(tf - r)} ${f2(footY + at + off)} ` +
+              `A${f2(r)} ${f2(r)} 0 0 0 ${f2(tf + r)} ${f2(footY + at + off)} ` +
+              `Q${f2(tk + wm / 2)} ${f2(ky + at + off / 2)} ${f2(tx + wt / 2)} ${f2(hipY + at + off / 2)} Z`,
           );
+          for (const sd of [-1, 1]) trunkPts.push([tx + (sd * wt) / 2.3 + (tk - tx) * ride * 0.5, lerp(hipY, ky, ride * 0.5) + at + off / 2]);
           const u = 0.6, along = (a, b, c) => (1 - u) ** 2 * a + 2 * u * (1 - u) * b + u * u * c;
           pairs[L.hind ? "hind" : "front"].push({
+            // (the same as seen on screen)
+            sl: along(tx - wt / 2, tk - wm / 2, tf - r), sr: along(tx + wt / 2, tk + wm / 2, tf + r),
+            sy: along(hipY, ky, footY) + at + off / 2 - 4,
             l: along(L.x - wt / 2, kx - wm / 2, fx - r),
             r: along(L.x + wt / 2, kx + wm / 2, fx + r),
-            y: along(hipY, ky, footY),
+            // (the body's outline ends at the hips when each leg shows on its own)
+            y: lerp(along(hipY, ky, footY), P.hip + bob - 6, apart),
           });
         });
       }
@@ -1834,13 +1919,21 @@
         });
       }
       // (turning, her length shortens, and what shows instead is her thickness)
-      const shorter = V.s > 0 ? `translate(120 0) scale(${V.c.toFixed(4)} 1) translate(-120 0)` : "";
+      const shorter = V.s > 0 || steep ? `translate(120 0) matrix(${V.c.toFixed(4)} ${tip.toFixed(4)} 0 ${flatK.toFixed(4)} 0 ${f2(flat(0))}) translate(-120 0)` : "";
       if (P.front) R.front.forEach((e, i) => {
         const [fx, fy, rx, ry] = P.front[i];
-        e.setAttribute("cx", f2(turned(fx)));
-        e.setAttribute("cy", f2(fy + bob + (G ? G.dy(fx) * V.c : 0)));
-        e.setAttribute("rx", f2(rx * V.s));
-        e.setAttribute("ry", f2(ry * Math.sqrt(V.s)));
+        const cy = flat(fy) + bob + plane(fx) + (G ? G.dy(fx) * V.c : 0) + (i ? 0 : haul.y);
+        const cx = turned(fx) + (i ? 0 : haul.x);
+        e.setAttribute("cx", f2(cx));
+        e.setAttribute("cy", f2(cy));
+        // (walking up or down her rump is tucked in, narrower than her chest)
+        const [ex, ey] = [(rx - (i ? 0 : down > 0 ? 9 : 5 + 5 * haul.run) * steep) * V.s, lerp(ry, P.hip - fy + 6 * rear, tilt01) * flatK * Math.sqrt(V.s)];
+        e.setAttribute("rx", f2(ex));
+        e.setAttribute("ry", f2(ey));
+        if (R.trunk) for (let k = 0; k < 16; k++) {
+          const n = (k / 16) * 2 * Math.PI;
+          trunkPts.push([cx + ex * Math.cos(n), cy + ey * Math.sin(n)]);
+        }
       });
       if (G) R.body.setAttribute("transform", shorter);
       else R.body.setAttribute("transform", `${shorter} translate(${ox} ${oy}) translate(0 ${P.bodyTop}) scale(1 ${stretch.toFixed(4)}) translate(0 ${-P.bodyTop})`);
@@ -1851,7 +1944,14 @@
       const side = pts.map((q) => [...q]); // as seen from the side
       if (P.front) pts.forEach((q, i) => {
         // still swinging round after the rest of her, the tip last
-        q[0] = turned(side[0][0]) + (q[0] - side[0][0]) * lerp(V.c, V.tail, smooth(0, 0.6, i / (pts.length - 1)));
+        // (coming or going it's trailing off to the side a little)
+        const trail = V.dir * clamp(sp.tailFace.x / 0.09, -1, 1);
+        const out = lerp(V.tail, (down < 0 ? 0.75 : 0.5) * trail, Math.abs(down));
+        q[0] = turned(side[0][0]) + (q[0] - side[0][0]) * lerp(V.c, out, smooth(0, 0.6, i / (pts.length - 1)));
+        q[0] += haul.x * 0.9;
+        q[1] += haul.y + plane(lerp(side[0][0], side[i][0], 0.35)) + flat(side[0][1]) - side[0][1] + 10 * rear;
+        // (from behind, off to the side, or it'd be lost against her back)
+        q[0] -= trail * (26 + 34 * cur.chest) * Math.max(0, -down) * (i / (pts.length - 1));
       });
       const [x, y] = pts[pts.length - 1];
       // width along the tail: a soft curve through root, middle and tip widths
@@ -1862,10 +1962,29 @@
         return w0 * 2 * (f - 0.5) * (f - 1) - w1 * 4 * f * (f - 1) + w2 * 2 * f * (f - 0.5);
       });
       R.tail.setAttribute("d", ribbonPath(pts, widths));
+      if (R.trunk) {
+        // (it reaches the root of the tail, so that grows out of it)
+        for (const j of up01 > 0 ? [0] : [0, 1, 2]) for (const sd of [-1, 1]) trunkPts.push([pts[j][0] + sd * 5, pts[j][1] + 2]);
+        R.trunk.setAttribute("d", Math.abs(down) > 0.01 ? hullPath(trunkPts) : "");
+      }
       if (G) {
         // a soft max, so the outline doesn't jump when the legs pass each other
         const most = (a, b) => (a + b + Math.hypot(a - b, 3)) / 2;
-        const pair = ([a, b]) => ({ l: -most(-a.l, -b.l), r: most(a.r, b.r), y: (a.y + b.y) / 2 });
+        // Going up the body is tipped, its legs aren't: there its outline runs
+        // into them where they're really seen (l, r, y on screen, brought back
+        // to before the body is tipped), or her rump would hang over the leg
+        const fix = up01 * (1 - rear);
+        const pair = ([a, b]) => {
+          const l = -most(-a.l, -b.l), r = most(a.r, b.r), y = (a.y + b.y) / 2;
+          if (!fix) return { l, r, yl: y, yr: y };
+          const c = Math.max(V.c, 0.3), [L, M] = a.sl < b.sl ? [a, b] : [b, a];
+          const back = (sx, sy) => {
+            const x = 120 + (sx - 120) / c;
+            return [x, (sy - tip * (x - 120) - flat(0)) / flatK];
+          };
+          const [l2, yl2] = back(-most(-a.sl, -b.sl), lerp(L.sy, M.sy, 0.3)), [r2, yr2] = back(most(a.sr, b.sr), lerp(M.sy, L.sy, 0.3));
+          return { l: lerp(l, l2, fix), r: lerp(r, r2, fix), yl: lerp(y, yl2, fix), yr: lerp(y, yr2, fix) };
+        };
         const [p0, p, p1] = [side[2], side[3], side[4]];
         const l = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) || 1;
         const c = Math.cos(G.pitch * DEG), n = Math.sin(G.pitch * DEG);
@@ -1873,7 +1992,8 @@
           const X = (px - 120) * (1 + 0.6 * G.squash), Y = (py - 205) * (1 - G.squash) + 35;
           return [120 + X * c - Y * n, 170 + X * n + Y * c + bob];
         };
-        const tailRoot = { p, d: [(p1[0] - p0[0]) / l, (p1[1] - p0[1]) / l], w: widths[3], proud: cur.chest };
+        if (haul.x) { p[0] += (haul.x * 0.9) / Math.max(V.c, 0.3); p[1] += haul.y / flatK; }
+        const tailRoot = { p, d: [(p1[0] - p0[0]) / l, (p1[1] - p0[1]) / l], w: widths[3], proud: cur.chest, round: 5 * up01 * (1 - haul.run), haul: haul.x / Math.max(V.c, 0.3) };
         R.body.setAttribute("d", walkTorso(P, tailRoot, pair(pairs.hind), pair(pairs.front), at));
       }
       R.tailTip.setAttribute("r", f2(w2 / 2));
@@ -1895,7 +2015,7 @@
       R.root.setAttribute("transform", `translate(${f2(purr)} 0) ${flip}`);
       R.dangle.setAttribute(
         "transform",
-        `translate(${f2(offX)} ${f2(offY)}) rotate(${f2(sw)} ${f2(A[0])} ${f2(A[1])}) ` +
+        `translate(${f2(offX)} ${f2(offY + raise)}) rotate(${f2(sw)} ${f2(A[0])} ${f2(A[1])}) ` +
           // held around the belly: squeezed in the middle, a bit longer
           `translate(${f2(A[0])} ${f2(A[1])}) scale(${f2(1 - 0.07 * sag)} ${f2(1 + 0.05 * sag)}) translate(${f2(-A[0])} ${f2(-A[1])}) ` +
           `translate(${P.pivotX} ${ground}) skewX(${f2(skew)}) scale(${(bodyScaleX * lowX).toFixed(4)} ${(bodyScaleY * lowY).toFixed(4)}) translate(${-P.pivotX} ${-ground})`,
@@ -1906,7 +2026,8 @@
       const idleTilt = drift * (1.3 * Math.sin(t * 0.37) + 0.6 * Math.sin(t * 0.83 + 1));
       const wiggleTilt = cur.wiggle * 9 * Math.sin(t * 3.1);
       const lookX = (cur.lookX + glance.x + pl.lookX * play) * V.h;
-      const lookY = cur.lookY + glance.y + 3 * sag + pl.lookY * play;
+      // (walking up or down the screen she looks where she's going)
+      const lookY = cur.lookY + glance.y + 3 * sag + pl.lookY * play + (G ? 2.5 * sp.slope.x : 0);
       const counter = sit ? -sp.swing.x * (0.6 - 0.8 * sag) : 0;
       const sk = R.arms ? clamp(cur.scratch, 0, 1) : 0;
       // her head leans a little toward the paw that's pulling
@@ -1915,9 +2036,9 @@
       const steady = P.coils ? (ground - P.neck[1]) * Math.tan(skew * DEG) : 0;
       const hx = steady + (G ? G.sway * V.c : 0) + (cur.hx * V.c + lookX * 0.4 + drift * 0.8 * Math.sin(t * 0.29) * V.c) * (sit ? 1 : 0.4);
       // (toward us she's a little closer: the head a touch bigger and lower)
-      const nod = (G ? G.nod + G.dy(P.neck[0]) * 0.8 * V.c : 0) + 4 * V.s;
+      const nod = (G ? G.nod + G.dy(P.neck[0]) * 0.8 * V.c : 0) + 4 * V.s * (1 - 2 * away) + plane(P.neck[0]) + 10 * Math.max(0, -down) + flat(P.neck[1]) - P.neck[1];
       const neckX = V.s > 0 ? turned(P.neck[0]) : P.neck[0];
-      const headScale = (P.headScale || 1) * (1 + 0.05 * V.s);
+      const headScale = (P.headScale || 1) * (1 + 0.05 * V.s * (1 - 2 * away));
       const yawnUp = P.yawn ? P.yawn.lift * Y.lift : 0; // chin up
       const hy = nod + (cur.hy + drift * 0.7 * Math.sin(t * 0.5) - breath * 1.1 * cur.breathe - Math.abs(wiggleTilt) * 0.25 + 9 * sag) * (sit ? 1 : 0.4) - yawnUp - (P.smack ? P.smack.nod * chew : 0) + sk * 1.6 * Math.abs(scr.lean);
       // tipped back (yawning), the head looks shorter: the top of it sinks
@@ -1929,6 +2050,22 @@
         "transform",
         `translate(${f2(ox + neckX + hx)} ${f2(oy + P.neck[1] + hy)}) rotate(${f2(tilt + (P.headRot ? P.headRot + pl.head.x * play : 0))}) scale(${headScale.toFixed(4)}) translate(${P.headCenter[0]} ${P.headCenter[1]})${headBack}`,
       );
+      if (R.nape) {
+        // walking up her head is further away than her chest: a thick neck
+        // from between the shoulders up into the back of her head
+        const on = up01 > 0.01;
+        R.nape.style.display = on ? "" : "none";
+        if (on) {
+          const [cx, cy0, rx, ry] = P.front[1], cy = flat(cy0) + bob + plane(cx) + G.dy(cx) * V.c;
+          const [hx0, hy0] = [ox + neckX + hx, oy + P.neck[1] + hy];
+          const pts = [];
+          for (let k = 0; k < 20; k++) {
+            const n = (k / 20) * 2 * Math.PI, cs = Math.cos(n), sn = Math.sin(n);
+            pts.push([turned(cx) + lerp(30, rx, V.s) * cs * 0.9 * up01, cy + 24 * sn * up01 - 4], [hx0 + (30 + 8 * rear) * cs * up01 - 10 * V.c * up01, hy0 + 8 + 24 * sn * up01]);
+          }
+          R.nape.setAttribute("d", hullPath(pts));
+        }
+      }
       if (R.neck) {
         // the same transform as the head, for a point in head coords
         const NJ = P.neckJoin, s = P.headScale || 1;
@@ -2031,15 +2168,29 @@
       const closed = Math.max(cur.closed, Y.squint, pl.shut * play);
       const squeezeY = P.yawn ? -P.yawn.eyeUp * Math.max(Y.raise, 0.45 * Y.pitch) : 0;
       const shapeFade = clamp(Math.max(cur.happy, closed), 0, 1);
+      // walking away her face goes round to the other side of her head (gone:
+      // how far, deg), and from above it's lower on it
+      // From 45° up there's nothing of it left to see.
+      const upBy = Math.asin(Math.max(0, -down)) / DEG;
+      const gone = away ? upBy * 2.3 : 0;
+      const low = 7 * Math.max(0, down);
       R.eyes.forEach((E, i) => {
         const O = R.eyes[1 - i];
         const size = lerp(E.r, O.r, other) / E.r;
         const far = Math.sign(turn) === E.side ? Math.abs(turn) : 0; // eye on the side we turn towards
         const near = Math.sign(turn) === -E.side ? Math.abs(turn) : 0;
-        const sx = size * cur.eye * (1 - 0.3 * far + 0.07 * near);
+        const sx0 = size * cur.eye * (1 - 0.3 * far + 0.07 * near);
         const sy = size * cur.eye * (1 - 0.06 * far + 0.04 * near) * (P.eyeAspect || 1) * (1 - 0.14 * pk);
-        const ex = lerp(E.x, -O.x, other) + E.side * cur.eyeGap + lookX + turn * 9 + E.side * far * 3;
-        const ey = lerp(E.y, O.y, other) + cur.eyeY + lookY + squeezeY;
+        let ex = lerp(E.x, -O.x, other) + E.side * cur.eyeGap + lookX + turn * 9 + E.side * far * 3;
+        const ey = lerp(E.y, O.y, other) + cur.eyeY + lookY + squeezeY + low - 0.12 * gone;
+        let sx = sx0;
+        if (gone > 0) {
+          const round = Math.asin(clamp(ex / 64, -1, 1)), to = round + gone * DEG;
+          ex = lerp(64, 52, smooth(0, 35, gone)) * Math.sin(Math.min(to, Math.PI / 2));
+          const seen = clamp(Math.cos(Math.min(to, Math.PI)) / Math.max(0.35, Math.cos(round)), 0, 1);
+          sx = sx0 * Math.max(seen, 0.05);
+          E.g.style.opacity = (smooth(0.3, 0.6, seen) * (1 - smooth(32, 42, upBy))).toFixed(3);
+        } else E.g.style.opacity = "";
         E.at = [ex, ey, sx, sy];
         E.g.setAttribute("transform", `translate(${f2(ex)} ${f2(ey)}) rotate(${f2(E.side * 10 * pk)}) scale(${sx.toFixed(3)} ${sy.toFixed(3)})`);
         E.outer.setAttribute("d", ringPath(E.r, E.seed, cur.rough, t, O.seed, other));
@@ -2059,13 +2210,13 @@
         return [(o ? lerp(q[0], -o[0], other) : q[0]) + turn * 7, o ? lerp(q[1], o[1], other) : q[1]];
       });
       R.fangAt = [P.fangs[0] * V.h + lookX + turn * 9, P.fangs[1] + cur.eyeY * 0.6 + lookY * 0.5, P.fangs[2] * (0.6 + 0.4 * fangs)];
-      R.ticks.setAttribute("transform", `translate(${f2(turn * 7)} ${f2(0.3 * squeezeY + 2 * pk)})`);
-      R.ticks.style.opacity = (0.85 * (1 - clamp(cur.closed, 0, 1) * 0.4)).toFixed(3);
+      R.ticks.setAttribute("transform", `translate(${f2(turn * 7)} ${f2(0.3 * squeezeY + 2 * pk + low)})`);
+      R.ticks.style.opacity = (0.85 * (1 - clamp(cur.closed, 0, 1) * 0.4) * (1 - smooth(6, 20, upBy))).toFixed(3);
 
       // the little vampire fangs give way to the open mouth. With a letter in
       // her mouth they bite into its top edge (a little lower, over the paper)
       const fangsShown = fangs * (1 - smooth(0, 0.25, Y.open));
-      R.fangs.style.opacity = fangsShown.toFixed(3);
+      R.fangs.style.opacity = (fangsShown * (1 - smooth(8, 25, upBy))).toFixed(3);
       R.fangs.style.display = fangsShown > 0.001 ? "" : "none";
       const [fx, fy, fs] = P.fangs;
       const bite = R.letter ? 3 * letter : 0;
@@ -2251,12 +2402,17 @@
         marks.replaceChildren();
         return { svg: out, floaters: floating, filter: `chalk${id}` };
       },
-      // walking: which way she faces (1 right, -1 left) and how fast she goes
-      setFacing(dir) {
+      // walking: which way she faces (1 right, -1 left), how steeply she walks
+      // up (down to -1) or down (up to 1) the screen, and how fast she goes
+      get facing() { return facing; },
+      setFacing(dir, steep = 0) {
         facing = dir < 0 ? -1 : 1;
+        slope = clamp(steep, -1, 1);
         // not seen from the side yet: no turning around, just face that way
         if (!POSES[shown].mirror || (trans && !POSES[trans.from].mirror)) {
-          for (const s of [sp.headFace, sp.face, sp.tailFace]) { s.x = facing; s.v = 0; }
+          for (const s of [sp.headFace, sp.face, sp.tailFace]) { s.x = faceTo(); s.v = 0; }
+          sp.slope.x = 0;
+          sp.slope.v = 0;
         }
       },
       setPace(pxPerSec) { pace = Math.max(0, pxPerSec); },
