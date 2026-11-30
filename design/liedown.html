@@ -1,0 +1,45 @@
+<!doctype html>
+<!-- Dev-only: lying down from every pose, frame by frame. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>gadse – lying down</title>
+    <link rel="stylesheet" href="../src/styles.css" />
+    <style>
+      html, body { overflow: auto; background: #e9e6e1; font: 12px system-ui, sans-serif; color: #3a332c; }
+      .row { display: grid; grid-template-columns: repeat(9, 170px); gap: 4px; padding: 4px; }
+      .cell { background: #f3f1ed; }
+      .art { width: 160px; height: 171px; margin: 0 5px; }
+    </style>
+  </head>
+  <body>
+    <script>
+      let q = [];
+      window.requestAnimationFrame = (cb) => q.push(cb);
+    </script>
+    <script src="../src/cat.js"></script>
+    <script>
+      const base = performance.now();
+      for (const [from, to, dir] of [["sit", "lie", 1], ["sit-tired", "sleep", 1], ["stand", "lie-content", -1], ["sit", "back-play", 1], ["walk-run", "back-play", -1]]) {
+        const row = document.createElement("div");
+        row.className = "row";
+        document.body.appendChild(row);
+        for (const ms of [0, 64, 160, 256, 352, 448, 576, 736, 1008]) {
+          const c = document.createElement("div");
+          c.className = "cell";
+          c.innerHTML = `<div class="art"></div>${from} → ${to}, ${ms} ms`;
+          row.appendChild(c);
+          const cat = GadseRig.create(c.firstChild, { state: from });
+          cat.setPace(0);
+          cat.setFacing(dir);
+          let now = base;
+          const step = (ms) => { for (const end = now + ms; now < end; ) { now += 16; const f = q; q = []; f.forEach((g) => g(now)); } };
+          step(1600);
+          if (ms) cat.setState(to);
+          step(ms);
+          q = []; // held there
+        }
+      }
+    </script>
+  </body>
+</html>

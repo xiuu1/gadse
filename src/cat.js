@@ -872,6 +872,9 @@
     const scene = el("g", { transform: "translate(0 16)" }, svg);
     const rigs = {};
     for (const name in POSES) rigs[name] = buildRig(scene, defs, name, id);
+    // lying down, her eyes are drawn here, on top of the blob she becomes
+    const eyeLayer = el("g", { class: "eye-layer", transform: "translate(0 16)", filter: `url(#chalk${id})`, "pointer-events": "none" }, svg);
+    let eyesOf = null; // the rig whose eyes are out here
     // scratch marks on the "glass": a mark grows behind a dragging paw, and
     // fades once the paw lifts off
     const marks = el("g", { class: "marks", transform: "translate(0 16)", filter: `url(#chalk${id})` }, svg);
@@ -1500,18 +1503,67 @@
       for (const name in rigs) {
         const R = rigs[name];
         const ts = tp && tp[name];
-        const visible = ts ? ts.op > 0.001 : name === shown;
+        const visible = ts ? true : name === shown;
         if (visible && (!R.side || R.root.style.display === "none")) R.side = facing;
         R.root.style.display = visible ? "" : "none";
+        // (faded out, but still there: carryEyes needs to know where its face is)
+        R.root.style.visibility = ts && ts.op <= 0.001 ? "hidden" : "";
         R.root.style.opacity = ts ? ts.op.toFixed(3) : "";
         R.face.style.opacity = tp ? (1 - smooth(0.04, 0.35, tp.g)).toFixed(3) : "";
         if (visible) apply(R, name, blink, ts || { sx: 1, sy: 1 });
       }
+      carryEyes(tp);
       floats.update(t);
       updateDust();
       updateFloorLetter(dt);
       updateNote();
       requestAnimationFrame(frame);
+    }
+
+    // Lying down, the eyes don't fade with the rest of the face (the goo filter
+    // would swallow them): the new pose's eyes ride on top, from where they
+    // were in the old pose to where they are in the new one.
+    function carryEyes(tp) {
+      const lies = tp && (trans.to === "loaf" || trans.to === "back");
+      const to = lies ? rigs[trans.to] : null;
+      if (eyesOf !== to) {
+        for (const R of Object.values(rigs)) for (const E of R.eyes) {
+          const home = R === to ? eyeLayer : R.face;
+          if (E.g.parentNode !== home) home.insertBefore(E.g, home === R.face ? R.ticks : null);
+        }
+        eyesOf = to;
+        // the line widths go with the pose
+        eyeLayer.setAttribute("class", `eye-layer${to ? ` rig-${trans.to}` : ""}`);
+      }
+      for (const R of Object.values(rigs)) for (const E of R.eyes) {
+        E.g.style.display = lies && R === rigs[trans.from] ? "none" : "";
+      }
+      if (!lies) return;
+      const inv = scene.getScreenCTM().inverse();
+      const see = (R) => {
+        const m = inv.multiply(R.face.getScreenCTM());
+        const flip = m.a * m.d - m.b * m.c < 0 ? -1 : 1;
+        return {
+          flip, rot: Math.atan2(m.b * flip, m.a * flip) / DEG,
+          eyes: R.eyes.map((E) => {
+            const [ex, ey, sx, sy] = E.at, k = R.P.headScale || 1;
+            return { x: m.a * ex + m.c * ey + m.e, y: m.b * ex + m.d * ey + m.f, sx: sx * k * E.r, sy: sy * k * E.r };
+          }),
+        };
+      };
+      const p = frozen.trans != null ? frozen.trans : (t - trans.t0) / trans.dur;
+      const A = see(rigs[trans.from]), B = see(to);
+      const k = smooth(0.08, 0.62, p);
+      const d = ((((B.rot - A.rot) % 360) + 540) % 360) - 180; // the short way round
+      to.eyes.forEach((E, i) => {
+        // mirrored, her left eye is on the other side
+        const a = A.eyes[A.flip === B.flip ? i : 1 - i], b = B.eyes[i];
+        E.g.setAttribute(
+          "transform",
+          `translate(${f2(lerp(a.x, b.x, k))} ${f2(lerp(a.y, b.y, k))}) rotate(${f2(A.rot + d * k)}) ` +
+            `scale(${((B.flip * lerp(a.sx, b.sx, k)) / E.r).toFixed(3)} ${(lerp(a.sy, b.sy, k) / E.r).toFixed(3)})`,
+        );
+      });
     }
 
     // tail chain points for a pose (scene coords, before any dangle transform)
@@ -1938,6 +1990,7 @@
         const sy = size * cur.eye * (1 - 0.06 * far + 0.04 * near) * (P.eyeAspect || 1) * (1 - 0.14 * pk);
         const ex = lerp(E.x, -O.x, other) + E.side * cur.eyeGap + lookX + turn * 9 + E.side * far * 3;
         const ey = lerp(E.y, O.y, other) + cur.eyeY + lookY + squeezeY;
+        E.at = [ex, ey, sx, sy];
         E.g.setAttribute("transform", `translate(${f2(ex)} ${f2(ey)}) rotate(${f2(E.side * 10 * pk)}) scale(${sx.toFixed(3)} ${sy.toFixed(3)})`);
         E.outer.setAttribute("d", ringPath(E.r, E.seed, cur.rough, t, O.seed, other));
         // (the rings are fully gone well before a yawn's squeeze is complete)
