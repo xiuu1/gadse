@@ -34,7 +34,7 @@ struct Settings {
 }
 
 /// What she can be set to, and how it's called in the menu.
-const MODES: [(&str, &str); 3] = [("stay", "Stay put"), ("wander", "Wander freely"), ("follow", "Follow the mouse")];
+const MODES: [(&str, &str); 3] = [("stay", "Stay put"), ("wander", "Roam freely"), ("follow", "Follow the mouse")];
 
 impl Default for Settings {
     fn default() -> Self {

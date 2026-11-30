@@ -8,7 +8,7 @@ A small chunky desktop cat for Windows and macOS.
   - **Always on top**: on = above all windows, off = stays on the desktop behind your windows
   - **Mode**:
     - **Stay put**: she stays where you put her
-    - **Wander freely** (default): now and then she gets up and strolls a bit somewhere on her screen, in any direction
+    - **Roam freely** (default): now and then she gets up and strolls a bit somewhere on her screen, in any direction
     - **Follow the mouse**: she follows your mouse around her screen
   - **Start with computer**: autostart on login (on by default)
   - **Quit gadse**

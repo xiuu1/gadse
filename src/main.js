@@ -147,7 +147,7 @@ function fangTick() {
 }
 
 // ---------------------------------------------------------------------------
-// Roaming: when allowed (right-click menu → Mode → "Wander freely"; the other
+// Roaming: when allowed (right-click menu → Mode → "Roam freely"; the other
 // modes are "Stay put" and "Follow the mouse"), she now and then
 // waddles a little way in any direction (left, right, up, down, diagonally),
 // staying on her screen. Anything you do to her (click, drag, menu) stops her.
