@@ -1143,10 +1143,15 @@
     // on like in every other pose, so they share one floor; from behind she's
     // come round to the side again. She only tips over once she's walking.
     const still = () => pose !== "walk" || !!trans || pace <= 0;
-    const leanC = (s = slope > 0 || !still() ? slope : 0) => {
-      if (!s || (pose !== "walk" && pose !== "sit")) return 1;
-      return Math.max(0.15, Math.sqrt(1 - s * s));
-    };
+    const leanOf = (s) => (s ? Math.max(0.15, Math.sqrt(1 - s * s)) : 1);
+    const leanC = () => (pose === "walk" || pose === "sit" ? leanOf(slope > 0 || !still() ? slope : 0) : 1);
+    // Going from a walk into another pose she keeps the view she came in, and
+    // melts straight into it: how she was turned and tipped right then
+    let leaving = null; // { face, headFace, tailFace, slope }
+    const seen = (R) =>
+      leaving && R === rigs.walk
+        ? leaving
+        : { face: sp.face.x, headFace: sp.headFace.x, tailFace: sp.tailFace.x, slope: sp.slope.x };
     const faceTo = () => (facing * Math.asin(leanC()) * 2) / Math.PI;
     const vel = { x: 0, y: 0 };
     // where she was grabbed (scene coords) and by what: "head" | "body"
@@ -1527,6 +1532,7 @@
         if (p >= 1) {
           shown = trans.to;
           trans = null;
+          leaving = null;
         } else tp = transState(trans, p);
       }
       if (tp) {
@@ -1713,11 +1719,12 @@
       if (!P.mirror) return { dir: 1, c: 1, s: 0, h: 1, tail: 1 };
       // on her back she doesn't turn around: she stays as she lay down
       if (!P.front) return { dir: R.side, c: 1, s: 0, h: 1, tail: 1 };
-      const a = yaw(sp.face.x), dir = a > Math.PI / 2 ? -1 : 1;
+      const F = seen(R);
+      const a = yaw(F.face), dir = a > Math.PI / 2 ? -1 : 1;
       const s = Math.sin(a);
       return {
         dir, c: dir * Math.cos(a), s: s < 1e-3 ? 0 : s,
-        h: dir * Math.cos(yaw(sp.headFace.x)), tail: dir * Math.cos(yaw(sp.tailFace.x)),
+        h: dir * Math.cos(yaw(F.headFace)), tail: dir * Math.cos(yaw(F.tailFace)),
       };
     }
 
@@ -1772,7 +1779,7 @@
       // on her way is further down (or up) the screen. tip: px down per px
       // ahead; her lowest feet stay on the ground line (raise). away: she's
       // seen from behind (0..1)
-      const down = G ? clamp(sp.slope.x, -1, 1) : 0;
+      const down = G ? clamp(seen(R).slope, -1, 1) : 0;
       const tip = (down > 0 ? 0.6 : 0.5) * down, raise = -44 * Math.abs(tip) - 11 * Math.abs(down);
       const plane = (x) => (x - 120) * tip;
       // and from above she's not as tall (flatK; flat: where a height ends up)
@@ -1801,7 +1808,7 @@
         const stride = strideNow(), stepUp = lerp(P.step, P.runStep, rk);
         // walking up or down the screen the feet step along the path (so they
         // don't skate): this much of a step goes down, and sideways
-        const across = Math.sqrt(1 - down * down) * Math.min(1, V.c / leanC(down));
+        const across = Math.sqrt(1 - down * down) * Math.min(1, V.c / leanOf(down));
         if (haul.run) {
           const by = haul.run * G.m;
           haul.x = 14 * by * gather(0.35) * across;
@@ -1971,7 +1978,7 @@
       if (P.front) pts.forEach((q, i) => {
         // still swinging round after the rest of her, the tip last
         // (coming or going it's trailing off to the side a little)
-        const trail = V.dir * clamp(sp.tailFace.x / 0.09, -1, 1);
+        const trail = V.dir * clamp(seen(R).tailFace / 0.09, -1, 1);
         const out = lerp(V.tail, (down < 0 ? 0.75 : 0.5) * trail, Math.abs(down));
         q[0] = turned(side[0][0]) + (q[0] - side[0][0]) * lerp(V.c, out, smooth(0, 0.6, i / (pts.length - 1)));
         q[0] += haul.tx + lerp(hips.x, hips.tail, i / (pts.length - 1));
@@ -2056,7 +2063,7 @@
       const wiggleTilt = cur.wiggle * 9 * Math.sin(t * 3.1);
       const lookX = (cur.lookX + glance.x + pl.lookX * play) * V.h;
       // (walking up or down the screen she looks where she's going)
-      const lookY = cur.lookY + glance.y + 3 * sag + pl.lookY * play + (G ? 2.5 * sp.slope.x : 0);
+      const lookY = cur.lookY + glance.y + 3 * sag + pl.lookY * play + 2.5 * down;
       const counter = sit ? -sp.swing.x * (0.6 - 0.8 * sag) : 0;
       const sk = R.arms ? clamp(cur.scratch, 0, 1) : 0;
       // her head leans a little toward the paw that's pulling
@@ -2212,15 +2219,17 @@
         const sy = size * cur.eye * (1 - 0.06 * far + 0.04 * near) * (P.eyeAspect || 1) * (1 - 0.14 * pk);
         let ex = lerp(E.x, -O.x, other) + E.side * cur.eyeGap + lookX + turn * 9 + E.side * far * 3;
         const ey = lerp(E.y, O.y, other) + cur.eyeY + lookY + squeezeY + low - 0.12 * gone;
-        let sx = sx0;
+        let sx = sx0, hid = 1;
         if (gone > 0) {
           const round = Math.asin(clamp(ex / 64, -1, 1)), to = round + gone * DEG;
           ex = lerp(64, 52, smooth(0, 35, gone)) * Math.sin(Math.min(to, Math.PI / 2));
-          const seen = clamp(Math.cos(Math.min(to, Math.PI)) / Math.max(0.35, Math.cos(round)), 0, 1);
-          sx = sx0 * Math.max(seen, 0.05);
-          E.g.style.opacity = (smooth(0.3, 0.6, seen) * (1 - smooth(32, 42, upBy))).toFixed(3);
+          const vis = clamp(Math.cos(Math.min(to, Math.PI)) / Math.max(0.35, Math.cos(round)), 0, 1);
+          sx = sx0 * Math.max(vis, 0.05);
+          const open = smooth(0.3, 0.6, vis) * (1 - smooth(32, 42, upBy));
+          E.g.style.opacity = open.toFixed(3);
+          hid = open;
         } else E.g.style.opacity = "";
-        E.at = [ex, ey, sx, sy];
+        E.at = [ex, ey, sx * hid, sy * hid]; // (out of sight: nothing to carry along)
         E.g.setAttribute("transform", `translate(${f2(ex)} ${f2(ey)}) rotate(${f2(E.side * 10 * pk)}) scale(${sx.toFixed(3)} ${sy.toFixed(3)})`);
         E.outer.setAttribute("d", ringPath(E.r, E.seed, cur.rough, t, O.seed, other));
         // (the rings are fully gone well before a yawn's squeeze is complete)
@@ -2334,8 +2343,17 @@
       setPose(p) {
         if (p === pose) return;
         yawn = smack = null; // changing pose swallows a yawn
-        if (trans) shown = trans.to; // a new change of mind finishes the old one
+        // a new change of mind finishes the old one (one that's only just begun
+        // never happened)
+        if (trans) shown = t - trans.t0 < 0.08 ? trans.from : trans.to;
+        if (pose === "walk" && shown === "walk") {
+          leaving = { face: sp.face.x, headFace: sp.headFace.x, tailFace: sp.tailFace.x, slope: sp.slope.x };
+          slope = 0;
+          sp.slope.x = sp.slope.v = 0;
+          for (const s of [sp.headFace, sp.face, sp.tailFace]) { s.x = facing; s.v = 0; }
+        }
         pose = p;
+        if (p === "walk" || shown !== "walk") leaving = null;
         frozen.trans = null;
         trans = p === shown ? null : { from: shown, to: p, t0: t, dur: transDur(shown, p, held) };
       },

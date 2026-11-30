@@ -339,13 +339,6 @@ function beginWalk(x, y, toX, kind, onArrive, running, toY = y) {
 function walkStep(now) {
   const w = walk;
   if (!w || w.follow) return;
-  if (w.until) {
-    // there: she levels out on the spot before she sits down (or whatever)
-    w.last = now;
-    if (now < w.until) return void requestAnimationFrame(walkStep);
-    walk = null;
-    return arrivedFrom(w);
-  }
   const dt = Math.min(0.1, (now - w.last) / 1000);
   w.last = now;
   // first she gets up onto all fours (the pose change), then she sets off
@@ -366,16 +359,10 @@ function walkStep(now) {
   }
   if (arrived) {
     cat.setPace(0);
-    if (Math.abs(w.uy) > 0.1) {
-      w.until = now + SETTLE;
-      if (w.onArrive) cat.setFacing(cat.facing); // (the other poses are side-on)
-      return void requestAnimationFrame(walkStep);
-    }
     walk = null;
     arrivedFrom(w);
   } else requestAnimationFrame(walkStep);
 }
-const SETTLE = 480; // ms to level out after walking up or down
 function arrivedFrom(w) {
   if (w.onArrive) w.onArrive();
   else feel(Math.random() < 0.3 ? "sit-stare" : "sit", rand(4000, 8000));
@@ -459,19 +446,11 @@ function followStep(now) {
   const to = followTarget();
   const dx = clamp(to[0], w.b.min, w.b.max) - w.x, dy = clamp(to[1], w.b.minY, w.b.maxY) - w.y;
   const far = Math.hypot(dx, dy);
-  // close enough: she levels out, then sits down (unless it's off again)
-  if (far < FOLLOW_STOP * size && !w.until) {
-    w.until = now + SETTLE;
-    w.v = 0;
+  // close enough
+  if (far < FOLLOW_STOP * size) {
+    walk = null;
     cat.setPace(0);
-  }
-  if (w.until) {
-    if (far > FOLLOW_GO * size) w.until = 0;
-    else if (now < w.until) return void requestAnimationFrame(followStep);
-    else {
-      walk = null;
-      return feel("sit", rand(4000, 8000));
-    }
+    return feel("sit", rand(4000, 8000));
   }
   // she comes round gradually, in a curve
   let off = Math.atan2(dy, dx) - w.angle;

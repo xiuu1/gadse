@@ -86,13 +86,12 @@
               for (let t = 550; t < ms; t += 16) { w.cat.setPace(pace * Math.min(1, (t - 550) / 400)); advance(16); }
             } else {
               advance(1800);
-              w.cat.setPace(0); advance(Math.min(ms, 480));
-              if (ms > 480) { w.cat.setState(kind); advance(ms - 480); }
+              if (ms) { w.cat.setPace(0); w.cat.setState(kind); advance(ms); }
             }
             q = []; // held there
           }
         };
-        const S = [100, 450, 700, 800, 1500], E = [0, 120, 360, 720, 1300];
+        const S = [100, 450, 700, 800, 1500], E = [0, 100, 200, 350, 900];
         seq("sit, then up", "start", -90, S);
         seq("sit, then down", "start", 90, S);
         seq("up, then sit", "sit", -90, E);
