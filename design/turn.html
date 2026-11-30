@@ -1,0 +1,50 @@
+<!doctype html>
+<!-- Dev-only: turning around, frame by frame, in every pose she can turn in.
+     ?ms=: time between frames; ?from=: where the first one starts; ?only=: one state. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>gadse – turning around</title>
+    <link rel="stylesheet" href="../src/styles.css" />
+    <style>
+      html, body { overflow: auto; background: #e9e6e1; font: 12px system-ui, sans-serif; color: #3a332c; }
+      .row { display: grid; grid-template-columns: repeat(auto-fill, 260px); gap: 4px; padding: 4px; }
+      .cell { background: #f3f1ed; }
+      .art { width: 250px; height: 267px; margin: 0 5px; }
+    </style>
+  </head>
+  <body>
+    <script>
+      let q = [];
+      window.requestAnimationFrame = (cb) => q.push(cb);
+    </script>
+    <script src="../src/cat.js"></script>
+    <script>
+      const params = new URLSearchParams(location.search);
+      const gap = Number(params.get("ms")) || 64, only = params.get("only"), from = Number(params.get("from")) || 0, N = 10;
+      const base = performance.now();
+      for (const [state, dir, pace] of [["walk", 1, 0], ["walk-run", 1, 150], ["walk-proud", -1, 0], ["stand", 1, 0], ["focus", 1, 0]]) {
+        if (only && state !== only) continue;
+        const row = document.createElement("div");
+        row.className = "row";
+        document.body.appendChild(row);
+        for (let i = 0; i < N; i++) {
+          const c = document.createElement("div");
+          c.className = "cell";
+          c.innerHTML = `<div class="art"></div>${state}, ${from + i * gap} ms`;
+          row.appendChild(c);
+          const cat = GadseRig.create(c.firstChild, { state });
+          cat.setFacing(dir);
+          cat.setPace(pace);
+          let now = base;
+          const step = (ms) => { for (const end = now + ms; now < end; ) { now += 16; const f = q; q = []; f.forEach((g) => g(now)); } };
+          step(1600);
+          cat.setFacing(-dir);
+          cat.setPace(0);
+          step(from + i * gap);
+          q = []; // held there
+        }
+      }
+    </script>
+  </body>
+</html>

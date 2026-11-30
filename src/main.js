@@ -282,7 +282,7 @@ function beginWalk(x, y, toX, kind, onArrive, running) {
   walk = {
     dir, x, y, toX, t0: now, last: now, onArrive,
     speed: W.pxs || (28 + 18 * mood.energy) * W.speed,
-    wait: running ? 60 : (W.wait ?? 550), // (already running: just turning around)
+    wait: running ? 300 : (W.wait ?? 550), // (already running: just coming around)
     speedUp: W.speedUp || 400, slowDown: W.slowDown || 25,
   };
   cat.setPace(0);
