@@ -185,6 +185,7 @@ function setSize(s) {
   BOX_W = 240 * size;
   stage.style.transformOrigin = `120px ${GROUND}px`;
   stage.style.transform = size === 1 ? "" : `scale(${size})`;
+  placeLetter();
 }
 
 // how far the window (mover coords, logical px) may go left and right, up and
@@ -743,22 +744,41 @@ function dropLetter(side) {
   cat.heart(side);
 }
 
-// how many px of screen there are above her box (where the note opens; with
-// too little room it opens below her)
+// where the screen ends around her, in her own (unscaled) px from the top left
+// of her box: that's how much room the note has
 let noteSide = "above";
-async function roomAbove() {
-  // her box's top in the window (in px of the screen; the note counts in her own, unscaled px)
-  const top = svg.getBoundingClientRect().top + 16 * size;
-  if (!win) return top / size;
-  const a = await screenArea();
+async function noteRoom() {
+  const a = win ? await screenArea() : { x: 0, y: 0, w: window.innerWidth, h: window.innerHeight, scale: 1 };
   if (!a) return null;
-  return (winInfo.y / winInfo.scale + top - a.y / a.scale) / size;
+  if (win) await refreshWindowInfo();
+  const r = svg.getBoundingClientRect();
+  const x = (win ? winInfo.x / winInfo.scale : 0) + r.left;
+  const y = (win ? winInfo.y / winInfo.scale : 0) + r.top + 16 * size;
+  return {
+    left: (a.x / a.scale - x) / size, right: ((a.x + a.w) / a.scale - x) / size,
+    top: (a.y / a.scale - y) / size, bottom: ((a.y + a.h) / a.scale - y) / size,
+  };
+}
+
+// her size or place has changed: an open note that doesn't fit on the screen
+// anymore moves below her (or above, or sideways); her eyes follow it
+async function placeLetter() {
+  if (cat.letterAt !== "open") return;
+  const room = await noteRoom();
+  if (!room || cat.letterAt !== "open") return;
+  const was = noteSide;
+  noteSide = cat.placeLetter(room);
+  // (it stays a moment before it floats over)
+  if (noteSide !== was) setTimeout(() => {
+    if (cat.letterAt !== "open" || cat.state !== "sit" || held) return;
+    cat.setState("sit", { lookY: noteSide === "below" ? 5 : -4, saccade: 0.2, drift: 0.3 });
+  }, 700);
 }
 
 // the letter is clicked: it unfolds into a note above her (or below her,
 // without room above); she looks at it
 async function openLetter() {
-  const room = await roomAbove();
+  const room = await noteRoom();
   noteSide = cat.openLetter(pickNote(), room);
   feel("sit", 1e9, { lookY: noteSide === "below" ? 5 : -4, saccade: 0.2, drift: 0.3 });
   stateUntil = Date.now() + rand(3000, 6000);
@@ -1443,6 +1463,7 @@ async function goHome() {
   const y = Math.round(a.y + a.h - (PAD + 250) * a.scale);
   await win.setPosition(new TAURI.dpi.PhysicalPosition(x, y));
   await refreshWindowInfo();
+  placeLetter();
 }
 
 // ---------------------------------------------------------------------------

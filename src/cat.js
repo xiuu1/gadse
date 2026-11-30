@@ -18,7 +18,7 @@
 //   cat.yawn() (sitting or lying; false if she can't right now)
 //   cat.smack() (asleep: smacks her lips; false if she's awake)
 //   cat.setLetter(bool, instant?), cat.dropLetter(), cat.pickUpLetter()   (a letter in her mouth / on the floor)
-//   cat.openLetter(text, roomAbove?), cat.closeLetter(), cat.letterAt, cat.letterPart(el)   (the note above her)
+//   cat.openLetter(text, room?), cat.placeLetter(room), cat.closeLetter(), cat.letterAt, cat.letterPart(el)   (the note above her)
 //   cat.blink(), cat.twitchEar(), cat.bump(), cat.heart(side), cat.dream(n), cat.setFangs(bool)
 (function () {
   const DEG = Math.PI / 180;
@@ -948,7 +948,7 @@
     const noteLayer = el("g", { class: "note-layer", transform: "translate(0 16)" }, svg);
     const FLOOR = 231;
     let floorLetter = null; // { el, x, y, s, rot, rest, vy, landed }
-    let note = null; // { g, inner, words, t0, tc, from, to, rot0, rest }
+    let note = null; // { g, inner, words, H, t0, tc, from, to, x, y, next, side, rot0, rest }
 
     function dropLetterAt(m) {
       if (floorLetter) floorLetter.el.remove();
@@ -1030,15 +1030,43 @@
       return g;
     }
 
-    // roomAbove: how many px of screen there are above her box's top (scene
-    // y = 0); without room for the note it opens below her instead
-    function openNote(text, roomAbove) {
+    // Where the note fits. room: where the screen ends, in scene px (her box is
+    // 0 … 240 wide, its top at 0): { top, bottom, left, right }. Above her,
+    // unless there's no room for it (or it's already below and fits there);
+    // moved sideways where the screen ends.
+    const NOTE_W = 150;
+    function noteSpot(H, room, side) {
+      // above her: its bottom edge well clear of her ear tips
+      const ABOVE = 2, BELOW = 240, EDGE = 6;
+      let x = 120;
+      if (room) {
+        const spare = { above: ABOVE - H - EDGE - room.top, below: room.bottom - BELOW - H - EDGE };
+        if (spare[side] < 0) {
+          const other = side === "above" ? "below" : "above";
+          if (spare[other] > spare[side]) side = other;
+        }
+        const half = NOTE_W / 2 + EDGE, lo = room.left + half, hi = room.right - half;
+        x = lo > hi ? (lo + hi) / 2 : clamp(120, lo, hi);
+      }
+      return { side, at: [x, side === "below" ? BELOW + H / 2 : ABOVE - H / 2] };
+    }
+    // the room around her has changed: it stays where it is for a moment, and
+    // if it doesn't fit there it then floats over, unhurried (springs: however
+    // often she changes, it never jerks)
+    function placeNote(room) {
+      const n = note;
+      if (!n || n.tc != null) return null;
+      const spot = noteSpot(n.H, room, n.side);
+      n.side = spot.side;
+      n.next = { at: spot.at, when: t + 0.35 };
+      return n.side;
+    }
+
+    function openNote(text, room) {
       if (note) note.g.remove();
       const lines = wrapLines(text);
-      const W = 150, LH = 19, H = 32 + lines.length * LH + 14;
-      // above her: its bottom edge well clear of her ear tips
-      const ABOVE = 2, BELOW = 240;
-      const below = roomAbove != null && roomAbove < H - ABOVE + 6;
+      const W = NOTE_W, LH = 19, H = 32 + lines.length * LH + 14;
+      const { side, at } = noteSpot(H, room, "above");
       const g = el("g", { class: "note" }, noteLayer);
       const inner = el("g", {}, g);
       const paper = el("g", { filter: `url(#chalk${id})` }, inner);
@@ -1056,19 +1084,22 @@
       const from = floorLetter ? [floorLetter.x, floorLetter.y + 8 * floorLetter.s] : [120, 205];
       const rot0 = floorLetter ? floorLetter.rot : 0;
       if (floorLetter) { floorLetter.el.remove(); floorLetter = null; }
-      note = { g, inner, words, t0: t, tc: null, from, to: [120, below ? BELOW + H / 2 : ABOVE - H / 2], rot0, rest: rand(-3.5, 3.5) };
+      note = { g, inner, words, H, t0: t, tc: null, from, to: at, x: { x: at[0], v: 0 }, y: { x: at[1], v: 0 }, next: null, side, rot0, rest: rand(-3.5, 3.5) };
       updateNote();
-      return below ? "below" : "above";
+      return side;
     }
-    function updateNote() {
+    function updateNote(dt = 0) {
       const n = note;
       if (!n) return;
+      if (n.next && t >= n.next.when) { n.to = n.next.at; n.next = null; }
+      spring(n.x, n.to[0], 16, 8, dt);
+      spring(n.y, n.to[1], 16, 8, dt);
       const p = clamp((t - n.t0) / 0.7, 0, 1);
       const k = 1 - (1 - p) ** 3; // flies up, slowing down
       const pop = 1 + 1.6 * (p - 1) ** 3 + 0.6 * (p - 1) ** 2; // unfolds with a little overshoot
       const bob = 1.6 * Math.sin((t - n.t0) * 1.6) * smooth(0.6, 1, p); // then floats gently
-      const x = lerp(n.from[0], n.to[0], k);
-      let y = lerp(n.from[1], n.to[1], k) + bob;
+      const x = lerp(n.from[0], n.x.x, k);
+      let y = lerp(n.from[1], n.y.x, k) + bob;
       const sc = lerp(0.24, 1, k);
       let sy = 0.12 + 0.88 * smooth(0.3, 1, p) * pop;
       let op = 1, wordsOp = smooth(0.55, 1, p);
@@ -1571,7 +1602,7 @@
       floats.update(t);
       updateDust();
       updateFloorLetter(dt);
-      updateNote();
+      updateNote(dt);
       requestAnimationFrame(frame);
     }
 
@@ -2460,12 +2491,14 @@
         return true;
       },
       // open it: the letter on the floor (or in her mouth) unfolds into a note
-      // above her with this message (below her when roomAbove, the px of
-      // screen above her box, is too little for it)
-      openLetter(text, roomAbove) {
+      // above her with this message (below her, or to one side, when it doesn't
+      // fit on the screen; room: see noteSpot)
+      openLetter(text, room) {
         if (letterOn) { letterOn = false; letter = 0; }
-        return openNote(text, roomAbove); // "above" | "below"
+        return openNote(text, room); // "above" | "below"
       },
+      // she's another size, or somewhere else: the open note moves if it has to
+      placeLetter(room) { return placeNote(room); }, // "above" | "below" | null
       // fold the note up again; then it's gone
       closeLetter() { if (note && note.tc == null) note.tc = t; },
       // no letter anywhere, right away
