@@ -764,14 +764,14 @@ function pet(clientX) {
   // a letter in her mouth: she drops it for you; a note open: it's closed
   if (cat.letterAt === "mouth") return dropLetter(side);
   if (cat.letterAt === "open") return closeLetter();
-  // on her back she stays on her back; crouched (focused) she lies down for
-  // it; standing (or up on her feet in any other way) she sits down
-  const crouched = cat.pose === "crouch";
-  const petted = lying() || crouched ? "lie-petted" : onBack() ? "back-petted" : "sit-petted";
-  const ms = crouched ? 3000 : 1900; // (lying down takes a moment)
+  // on her back she stays on her back; crouched (focused) or standing she lies
+  // down for it
+  const settles = cat.pose === "crouch" || cat.pose === "stand";
+  const petted = lying() || settles ? "lie-petted" : onBack() ? "back-petted" : "sit-petted";
+  const ms = settles ? 3000 : 1900; // (lying down takes a moment)
   feel(petted, ms, { tilt: (onBack() ? 5 : 10) * side });
   lockedUntil = Date.now() + ms;
-  if (crouched) setTimeout(() => { if (lying() && !held && !sleeping && cat.state === "lie-petted") feel("lie-content", rand(6000, 10000)); }, ms);
+  if (settles) setTimeout(() => { if (lying() && !held && !sleeping && cat.state === "lie-petted") feel("lie-content", rand(6000, 10000)); }, ms);
   cat.bump(0.6);
   const n = Math.random() < 0.5 ? 1 : 2;
   for (let i = 0; i < n; i++) cat.heart(side, i * rand(0.15, 0.3));
