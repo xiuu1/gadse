@@ -24,6 +24,10 @@
 (function () {
   const DEG = Math.PI / 180;
   let uid = 0;
+  // How often she's drawn. Drawing her is nearly all the app costs (the
+  // filters, at the screen's full resolution), so she isn't drawn on every
+  // frame the screen has: half of them (on a 60 Hz screen) halve the cost.
+  const FPS = 30;
 
   // ---------------------------------------------------------------------------
   // States: a pose plus overrides on top of BASE. Values ease smoothly.
@@ -1476,6 +1480,8 @@
 
     // ---- per-frame ----
     function frame(now) {
+      // (not every frame the screen has: see FPS)
+      if (now - last < 1000 / FPS - 4) return void requestAnimationFrame(frame);
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       t += dt;
