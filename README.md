@@ -30,7 +30,8 @@ npm run build      # build the installer (src-tauri/target/release/bundle/nsis)
 Start the app with `--dev` (or set `GADSE_DEV=1`) to open a small dev window next to the cat.
 It has all settings, buttons to trigger every emotion, pose and action, sliders for energy and
 affection, and live stats (mood, current emotion, time to the next decision, rig parameters).
-Triggering something pauses the cat's own decisions until you press **Resume**.
+Triggering a state puts her in it for as long as she'd stay in it on her own; then she carries on
+by herself. **Pause** stops her own decisions until you resume them.
 
 The emotion sheet at `design/sheet.html` (served by `node tools/serve.mjs`) shows every state side by side.
 

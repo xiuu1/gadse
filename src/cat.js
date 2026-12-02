@@ -55,6 +55,8 @@
     chest: 0, // walking: 1 = chest out and up
     bounce: 1, // walking: how springy the step is (foot lift, bob, head nod)
     scratch: 0, // sitting: 1 = front legs up against the screen, scratching
+    paw: 0, // sitting: 1 = one paw does a stroke or two, lower down (then rests)
+    stretch: 0, // crouch pose: 1 = a big stretch (front legs far forward, rump up)
     run: 0, // walking: 1 = galloping (long strides, legs working in pairs)
     haunch: 0, // crouching: 1 = gathering herself, about to run off
     play: 0, // on her back: how much she plays (see playFrame)
@@ -71,6 +73,9 @@
     // scratching at the inside of the screen, like a cat at a window: her
     // front legs reach up past her head and drag slowly down the glass in turns
     "sit-scratch": { pose: "sit", scratch: 1, eye: 1.03, rough: 0.85, lookY: -1, hy: -1, earL: -6, earR: -6, tailAmp: 4, tailSpeed: 0.9, tailCurl: 1, drift: 0.15, blinkEvery: 5, saccade: 0.3 },
+    // just a stroke or two with one paw, lower down (about face height),
+    // then the paw goes back down
+    "sit-paw": { pose: "sit", paw: 1, eye: 1.02, lookY: 1, earL: -3, earR: -3, tailAmp: 3, tailSpeed: 0.8, drift: 0.2, blinkEvery: 5, saccade: 0.3 },
     "sit-startled": { pose: "sit", eye: 1.2, rough: 0.6, spark: 1, earL: -10, earR: -10, tailAmp: 0, drift: 0, blinkEvery: 30, saccade: 0 },
 
     // --- walking: side view on four legs, head turned toward us (the rig faces
@@ -89,6 +94,9 @@
     // --- before a chase: front down, rear up, staring at something, perfectly
     // still but for the tip of the tail; then she sinks lower (haunch)
     focus: { pose: "crouch", eye: 1.1, rough: 0.6, lookX: 1.6, lookY: 2, earL: -6, earR: -8, tailAmp: 3.5, tailSpeed: 0.8, drift: 0, blinkEvery: 20, saccade: 0, breathe: 0.35, haunch: 1 },
+    // --- a big, slow stretch: front legs far out in front, chest down low,
+    // rump and tail up, eyes squeezed shut, ears back
+    stretch: { pose: "crouch", stretch: 1, closed: 1, hy: 0, tilt: -6, earL: 14, earR: 18, tailBase: 6, tailCurl: 1.5, tailAmp: 1.2, tailSpeed: 2.6, drift: 0, blinkEvery: 999, saccade: 0, breathe: 1.6, breatheSpeed: 0.6 },
     // --- standing there, half turned to us, tail up: something has caught her
     // attention (on a walk, or instead of a chase)
     stand: { pose: "stand", earL: -3, earR: -3, tailAmp: 2.5, tailSpeed: 0.7, drift: 0.7, blinkEvery: 4, saccade: 0.7, breathe: 0.8 },
@@ -113,7 +121,7 @@
 
 
   // parameters that should change quickly (rate per second; default 3.2)
-  const FAST = { happy: 16, closed: 9, spark: 14, eye: 7, lid: 6, purr: 10, scratch: 6, run: 9, haunch: 2.2 };
+  const FAST = { happy: 16, closed: 9, spark: 14, eye: 7, lid: 6, purr: 10, scratch: 6, paw: 6, run: 9, haunch: 2.2, stretch: 1.3 };
 
   // ---------------------------------------------------------------------------
   // Pose geometry
@@ -310,6 +318,23 @@
       front: [[90, 142, 44, 62], [158, 178, 40, 34]],
       coils: true,
       tail: { base: [56, 128], angle: 222, curl: 4, curl2: 11, n: 10, len: 7, widths: [22, 19, 18] },
+      // stretching (cur.stretch) she's blended into this: the front legs far
+      // out along the floor, the chest down low between them, the back sloping
+      // up to a high round rump on straight hind legs. (The body has the same
+      // commands as the crouching one, so the two blend point by point.)
+      stretched: {
+        body: "M36 128 C 36 98, 60 86, 90 88 C 122 92, 146 124, 170 150 C 188 164, 204 186, 200 206 C 196 222, 176 226, 154 224 C 136 222, 124 214, 112 208 C 104 204, 98 204, 90 206 C 76 210, 58 210, 48 204 C 38 196, 34 178, 34 166 C 34 150, 34 138, 36 128 Z",
+        bodyTop: 88,
+        neck: [172, 178],
+        headScale: 0.96, // a big round head, resting low over her paws
+        limbs: [
+          { from: [92, 194], via: [94, 210], to: [96, 225], w: [34, 18] },
+          { from: [60, 192], via: [58, 210], to: [58, 225], w: [36, 19] },
+          { from: [146, 206], via: [184, 220], to: [216, 226], w: [32, 18] },
+          { from: [164, 202], via: [198, 216], to: [226, 224], w: [32, 18] },
+        ],
+        tail: { base: [52, 102] },
+      },
       hearts: [160, 120],
       tiltScale: 0.5, depth: 1,
       shadow: [120, 80],
@@ -1278,14 +1303,19 @@
     // strokes, then a breather, and no two of them take the same time.
     // paws: what each paw is doing (see the arms in apply); lean: which way
     // her head follows the pulling paw (-1 … 1)
-    const scr = { on: false, paws: [], who: 0, nextAt: 0, left: 0, lean: 0 };
+    // Just a paw (cur.paw): one paw does a stroke or two, lower down (from
+    // about her eyes to her chest), and goes back down when it's done.
+    // mode: "full" | "paw", one: the paw that's doing it, vis: how far each
+    // paw is up (eased), done: no more strokes, the paw lowers.
+    const scr = { on: false, paws: [], who: 0, nextAt: 0, left: 0, lean: 0, mode: "full", one: 0, vis: [0, 0], done: false };
     function newStroke(from) {
       const A = POSES.sit.arms;
+      const low = scr.mode === "paw";
       // every stroke is a bit different: where it starts, how long it is, its
       // slant and bend
-      const top = A.top + rand(-4, 16);
-      const bottom = Math.max(top + 45, A.bottom + rand(-22, 6));
-      const x0 = A.x[0] + rand(-6, 8);
+      const top = low ? A.top + rand(30, 46) : A.top + rand(-4, 16);
+      const bottom = low ? top + rand(50, 64) : Math.max(top + 45, A.bottom + rand(-22, 6));
+      const x0 = A.x[0] + rand(-6, 8) + (low ? rand(2, 8) : 0);
       const x1 = x0 + (A.x[1] - A.x[0]) + rand(-5, 7);
       return {
         t0: t, from: from || [x1, bottom], to: [x0, top], end: [x1, bottom], bow: rand(-4, 4),
@@ -1295,18 +1325,32 @@
     }
     function scratchFrame(dt) {
       let lean = 0;
-      if (cur.scratch < 0.02) scr.on = false;
+      const amount = Math.max(cur.scratch, cur.paw);
+      const want = target.paw > 0.5 ? "paw" : target.scratch > 0.5 ? "full" : scr.mode;
+      if (amount < 0.02) scr.on = false;
       else {
-        if (!scr.on) {
+        if (!scr.on || want !== scr.mode) {
           scr.on = true;
-          // both paws go up onto the glass first
+          scr.mode = want;
+          scr.done = false;
+          scr.one = scr.who = Math.random() < 0.5 ? 0 : 1;
+          // both paws go up onto the glass first (just the one, for a paw)
           scr.paws = [0, 1].map(() => Object.assign(newStroke(), { t0: -1e3 }));
-          scr.who = Math.random() < 0.5 ? 0 : 1;
-          scr.left = 3 + Math.floor(Math.random() * 3);
-          scr.nextAt = t + 0.3;
+          scr.left = want === "paw" ? (Math.random() < 0.55 ? 1 : 2) : 3 + Math.floor(Math.random() * 3);
+          scr.nextAt = t + (want === "paw" ? rand(0.15, 0.35) : 0.3);
         }
         const mine = scr.paws[scr.who];
-        if (target.scratch > 0.5 && t >= scr.nextAt && t - mine.t0 > mine.reach + mine.plant + mine.pull) {
+        const free = t - mine.t0 > mine.reach + mine.plant + mine.pull;
+        if (scr.mode === "paw") {
+          // the same paw each time, a little pause between, then it rests
+          if (!scr.done && target.paw > 0.5 && t >= scr.nextAt && free) {
+            if (scr.left-- > 0) {
+              const S = (scr.paws[scr.who] = newStroke(mine.end));
+              // after the last one it rests on the glass a moment, then lowers
+              scr.nextAt = t + (scr.left > 0 ? rand(0.15, 0.4) : S.reach + S.plant + S.pull + rand(0.25, 0.6));
+            } else scr.done = true;
+          }
+        } else if (target.scratch > 0.5 && t >= scr.nextAt && free) {
           scr.paws[scr.who] = newStroke(mine.end);
           scr.who = 1 - scr.who;
           scr.nextAt = t + rand(0.5, 0.74); // a little before the other paw is done
@@ -1324,6 +1368,11 @@
         });
       }
       scr.lean += (lean - scr.lean) * (1 - Math.exp(-dt * 9));
+      // each paw comes up and goes back down on its own
+      scr.vis = scr.vis.map((v, i) => {
+        const up = scr.on && (scr.mode === "full" || (i === scr.one && !scr.done)) ? 1 : 0;
+        return v + (up - v) * (1 - Math.exp(-dt * 6));
+      });
     }
 
     // Playing on her back. She goes from one thing to the next, never the same
@@ -1823,8 +1872,28 @@
       };
     }
 
+    // the crouching pose part of the way into its big stretch (P.stretched)
+    function stretchedPose(P) {
+      const S = P.stretched;
+      const k = S ? smooth(0, 1, clamp(cur.stretch, 0, 1)) : 0;
+      if (k < 1e-3) return P;
+      S.pts ||= [pathPts(P.body), pathPts(S.body)];
+      const L = (a, b) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k)];
+      return {
+        ...P,
+        body: pathMix(P.body, S.pts[0], S.pts[1], k),
+        bodyTop: lerp(P.bodyTop, S.bodyTop, k),
+        neck: L(P.neck, S.neck),
+        headScale: lerp(P.headScale, S.headScale, k),
+        limbs: P.limbs.map((l, i) => ({ ...l, from: L(l.from, S.limbs[i].from), via: L(l.via, S.limbs[i].via), to: L(l.to, S.limbs[i].to), w: L(l.w, S.limbs[i].w) })),
+        tail: { ...P.tail, base: L(P.tail.base, S.tail.base) },
+      };
+    }
+
     function apply(R, name, blink, ts) {
-      const P = R.P;
+      const P = stretchedPose(R.P);
+      // (stretching, the body's own shape changes)
+      if (R.P.stretched && R.bodyD !== P.body) R.body.setAttribute("d", (R.bodyD = P.body));
       const [ox, oy] = P.origin;
       const breath = Math.sin(breathPhase) * 0.5 + 0.5;
       const purr = cur.purr * Math.sin(purrPhase) * 0.45;
@@ -2136,7 +2205,7 @@
       // (walking up or down the screen she looks where she's going)
       const lookY = cur.lookY + glance.y + 3 * sag + pl.lookY * play + 2.5 * down;
       const counter = sit ? -sp.swing.x * (0.6 - 0.8 * sag) : 0;
-      const sk = R.arms ? clamp(cur.scratch, 0, 1) : 0;
+      const sk = R.arms ? clamp(Math.max(cur.scratch, cur.paw * Math.max(...scr.vis)), 0, 1) : 0;
       // her head leans a little toward the paw that's pulling
       const tilt = ((cur.tilt + idleTilt + wiggleTilt) * V.h + lookX * 0.5) * P.tiltScale + counter + (G ? (G.roll + G.pitch * 0.5) * V.h - 0.45 * hips.x : 0) + sk * 2.5 * scr.lean + (P.yawn ? P.yawn.roll * Y.tilt : 0);
       // crouching, the head stays locked on its target
@@ -2191,21 +2260,21 @@
       // scratching: draws the paws where scratchFrame has them. A mark grows
       // behind a paw that's pulling.
       if (R.arms) {
-        const on = sk > 0.02;
         const A = P.arms;
         const ease = (v) => v * v * (3 - 2 * v);
         R.arms.forEach((arm, i) => {
-          arm.leg.style.display = arm.paw.style.display = on ? "" : "none";
-          const side = arm.side;
           const S = scr.paws[i];
-          if (!S) return;
+          const on = sk > 0.02 && scr.vis[i] > 0.02 && !!S;
+          arm.leg.style.display = arm.paw.style.display = on ? "" : "none";
+          if (!on) { if (arm.mark) { endMark(arm.mark); arm.mark = null; } arm.wasDragging = false; return; }
+          const side = arm.side;
           const pulling = S.r >= 1;
           const r = ease(S.r);
           const q = ease(S.p ** 0.8); // quick at first, then slowing
           const d = pulling ? q : 1 - r; // how low the paw is: 0 top … 1 bottom
           const lift = pulling ? 0 : Math.sin(Math.PI * S.r); // off the glass
           const sx = ox + side * A.shoulder[0], sy = A.shoulder[1];
-          const k = smooth(0, 1, sk); // reaching up when she starts, lowering when she stops
+          const k = smooth(0, 1, Math.min(sk, scr.vis[i])); // reaching up when she starts, lowering when she stops
           // pulling: along this stroke, in a soft bend. Reaching: from where the
           // last one ended up to the start of this one, swinging out a little.
           const [a, b, w] = pulling ? [S.to, S.end, q] : [S.from, S.to, r];
@@ -2602,7 +2671,7 @@
       // held, asleep, mid-transition, already yawning...)
       yawn() {
         if (yawn || held || fall.on || trans || letterOn || !POSES[shown].yawn) return false;
-        if (cur.closed > 0.4 || cur.happy > 0.4 || cur.scratch > 0.2) return false;
+        if (cur.closed > 0.4 || cur.happy > 0.4 || cur.scratch > 0.2 || cur.paw > 0.2 || cur.stretch > 0.2) return false;
         yawn = { t0: t, dur: rand(2.5, 3.1), side: Math.random() < 0.5 ? -1 : 1, big: rand(0.88, 1) };
         blinkT = -1;
         return true;

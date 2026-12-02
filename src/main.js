@@ -55,8 +55,12 @@ function chooseState() {
         "sit-playful": energy > 0.55 ? 1 + affection * 2 : 0,
         "sit-tired": energy < 0.5 ? 3 : 0.2,
         "sit-sad": affection < 0.3 ? 3 : 0,
-        // wants attention: scratches at the inside of the screen
-        "sit-scratch": energy > 0.4 ? (affection < 0.4 ? 1.6 : 0.25) : 0,
+        // a stroke or two with one paw, just because
+        "sit-paw": energy > 0.3 ? (affection < 0.4 ? 1.3 : 0.6) : 0,
+        // wants attention: scratches at the inside of the screen, a long bout
+        "sit-scratch": energy > 0.4 ? (affection < 0.4 ? 1 : 0.12) : 0,
+        // a big stretch, front down and rump up
+        stretch: energy > 0.35 ? 0.35 : 0,
         "back-play": energy > 0.45 ? 0.3 + 0.5 * affection : 0,
       };
   if (lastState !== "sit" && lastState !== "lie") w[lastState] = 0; // no repeats (except calm)
@@ -97,16 +101,20 @@ function brainTick() {
   // done playing on her back: she sits up (never straight into lying)
   if (onBack()) return feel("sit", rand(4000, 8000));
 
-  // has looked long enough: walks on, or does something else
+  // has looked (or stretched) long enough on a stroll: walks on, or does
+  // something else
   if (strollOn) {
-    if (cat.pose === "stand") return void walkOn();
+    if (cat.pose === "stand" || cat.state === "stretch") return void walkOn();
     strollOn = null;
   }
+  // done stretching: she sits
+  if (cat.state === "stretch") return feel("sit", rand(4000, 8000));
 
   const sleepy = now > wakeGraceUntil;
   if (lying() && mood.energy < 0.28 && sleepy) return fallAsleep();
   if (!lying() && mood.energy < 0.42 && sleepy && Math.random() < 0.5) return feel("lie-tired", rand(6000, 10000));
-  if (lying() && mood.energy > 0.65 && Math.random() < 0.3) return feel("sit", rand(3000, 6000));
+  // getting up from lying, now and then with a big stretch first
+  if (lying() && mood.energy > 0.65 && Math.random() < 0.3) return Math.random() < 0.35 ? stretch() : feel("sit", rand(3000, 6000));
   const roam = !lying() && roamAllowed && !following; // (following: the preview can do both)
   // rarely she goes off for a while and comes back with a letter
   if (roam && lettersAllowed && mood.energy > 0.5 && now - lastOuting > OUTING_GAP && Math.random() < 0.05) {
@@ -126,6 +134,8 @@ function brainTick() {
   const next = chooseState();
   const calm = next === "sit" || next === "lie";
   if (next === "sit-scratch") return feel(next, rand(6000, 11000)); // a bout or two of strokes
+  if (next === "sit-paw") return feel(next, rand(3500, 5000)); // a stroke or two, then the paw rests
+  if (next === "stretch") return stretch();
   feel(next, calm ? rand(4000, 9000) : rand(6000, 14000));
 }
 
@@ -261,6 +271,8 @@ function strollTarget(b, x, y, heading) {
   return null;
 }
 
+// notice: true = something catches her attention on the way, "stretch" = she
+// stops for a big stretch on the way
 async function startWalk(style, notice, heading) {
   if (style === "walk-chase") return startChase();
   if (style === "walk-run") return startRun();
@@ -279,12 +291,20 @@ async function startWalk(style, notice, heading) {
     leaveMarks();
     const kind = WALKS[style] ? style : chooseWalk();
     const toX = x + ux * dist, toY = y + uy * dist;
-    // now and then something catches her attention on the way
-    if (notice || (heading == null && dist > 90 * size && Math.random() < 0.25)) {
+    // now and then something catches her attention on the way, or she
+    // stops for a big stretch
+    const r = Math.random(), long = heading == null && dist > 90 * size;
+    const stop = notice === "stretch" ? "stretch" : notice ? "notice" : long && r < 0.25 ? "notice" : long && r < 0.35 ? "stretch" : null;
+    if (stop) {
       const part = dist * rand(0.35, 0.7);
       beginWalk(x, y, x + ux * part, kind, () => {
-        strollOn = Math.random() < 0.65 ? { toX, toY, kind } : null;
-        takeNotice();
+        if (stop === "stretch") {
+          strollOn = Math.random() < 0.7 ? { toX, toY, kind } : null;
+          stretch();
+        } else {
+          strollOn = Math.random() < 0.65 ? { toX, toY, kind } : null;
+          takeNotice();
+        }
       }, false, y + uy * part);
     } else beginWalk(x, y, toX, kind, null, false, toY);
   } finally {
@@ -307,7 +327,7 @@ async function walkOn() {
   try {
     const b = await walkBounds();
     await mover.begin();
-    if (!b || held || press || drag || cat.pose !== "stand") return;
+    if (!b || held || press || drag || !(cat.pose === "stand" || cat.state === "stretch")) return;
     const x = clamp(mover.x, b.min, b.max), toX = clamp(s.toX, b.min, b.max);
     const y = mover.y, toY = b.ledge || Math.abs(s.toY - y) < 1 ? y : clamp(s.toY, b.minY, b.maxY);
     if (Math.hypot(toX - x, toY - y) < 30 * size) return;
@@ -402,7 +422,7 @@ function setFollowing(on) {
   if (on) strollOn = null;
 }
 setInterval(async () => {
-  if (!following || (brainPaused && !posed) || sleeping || cat.letterAt) return;
+  if (!following || brainPaused || sleeping || cat.letterAt) return;
   if (walk || walkStarting || held || press || drag || chase || outing || (Date.now() < lockedUntil && !dozing)) return;
   const to = followTarget();
   if (!to) return;
@@ -419,7 +439,7 @@ setInterval(async () => {
     farSince = 0;
     strollOn = null;
     dozing = null;
-    brainPaused = posed = false;
+    brainPaused = false;
     if (lying() || onBack()) {
       feel("sit", 1200);
       lockedUntil = Date.now() + 1100;
@@ -777,11 +797,21 @@ async function placeLetter() {
 
 // the letter is clicked: it unfolds into a note above her (or below her,
 // without room above); she looks at it
+let noteOpened = 0; // which opening of the note the auto-close belongs to
+const NOTE_OPEN = 20_000; // left alone, an open note folds itself up after this
 async function openLetter() {
   const room = await noteRoom();
   noteSide = cat.openLetter(pickNote(), room);
   feel("sit", 1e9, { lookY: noteSide === "below" ? 5 : -4, saccade: 0.2, drift: 0.3 });
   stateUntil = Date.now() + rand(3000, 6000);
+  // nobody closes it: after a while it folds up on its own and is gone
+  // (quietly: she wasn't clicked, so no heart), and she's free again
+  const mine = ++noteOpened;
+  setTimeout(() => {
+    if (mine !== noteOpened || cat.letterAt !== "open" || held) return;
+    cat.closeLetter();
+    feel("sit", rand(3000, 6000));
+  }, NOTE_OPEN);
 }
 
 // clicked again: it folds up and is gone. She's pleased, and free again.
@@ -931,8 +961,19 @@ function wakeUp(startled) {
     feel("lie-tired", 3800);
     lockedUntil = Date.now() + 3800;
     setTimeout(() => tryYawn(), 500);
-    setTimeout(() => feel("sit", 4000), 3800);
+    // … and often a big stretch on the way
+    const stretches = Math.random() < 0.6;
+    setTimeout(() => {
+      if (stretches && !held && !sleeping && lying()) stretch();
+      else feel("sit", 4000);
+    }, 3800);
   }
+}
+
+// a big stretch, front down and rump up, for a few seconds; then she sits
+// (brainTick)
+function stretch() {
+  feel("stretch", rand(3200, 4500));
 }
 
 // ---------------------------------------------------------------------------
@@ -1289,25 +1330,32 @@ svg.addEventListener("contextmenu", (e) => {
 
 // ---------------------------------------------------------------------------
 // Dev menu (debug builds): trigger any state from the right-click menu.
-// Triggering something pauses the brain so the state stays put; use
-// "Resume brain" to let her decide on her own again.
+// She just goes into it, for as long as she would on her own, and then
+// carries on deciding for herself (the brain keeps running; "pause" stops it).
 // ---------------------------------------------------------------------------
 let brainPaused = false;
-let posed = false; // … because a state was picked (following the mouse ends that; a plain pause stays)
+let devShow = 0; // the latest state picked in the dev panel
 
 function devCommand(cmd) {
   const [kind, arg] = cmd.split(":");
-  const hold = () => { stopWalk(); brainPaused = posed = true; lockedUntil = 0; };
+  const hold = () => { stopWalk(); brainPaused = false; lockedUntil = 0; };
+  // as long as she'd stay in it on her own
+  const lasts = (name) =>
+    name === "sit-paw" ? rand(3500, 5000) : name === "stretch" ? rand(3200, 4500) : name === "sit-scratch" ? rand(6000, 11000) : rand(6000, 14000);
   // from her back she never goes straight into lying: she sits up first
   const show = (name) => {
     const lies = /^(lie|sleep)/.test(name);
+    const mine = ++devShow;
     if (lies && onBack()) {
-      cat.setState("sit");
-      setTimeout(() => { if (posed && !held && cat.state === "sit") show(name); }, 1100);
+      feel("sit", 1200);
+      lockedUntil = Date.now() + 1100;
+      setTimeout(() => { if (devShow === mine && !held && cat.state === "sit") show(name); }, 1100);
       return;
     }
     sleeping = name.startsWith("sleep");
-    cat.setState(name);
+    // (asleep, she wakes up once her energy is full again: leave her a nap)
+    if (sleeping) mood.energy = Math.min(mood.energy, 0.9);
+    feel(name, lasts(name));
   };
   switch (kind) {
     case "state":
@@ -1352,15 +1400,15 @@ function devCommand(cmd) {
       break;
     case "pause":
       brainPaused = !brainPaused;
-      posed = false;
       if (brainPaused) stopWalk();
       break;
+    case "stretchwalk": // …on which she stops for a big stretch
     case "notice": // …on which something catches her attention
     case "walk": { // go for a stroll now in this style (even when roaming is off)
       stopWalk();
       brainPaused = false;
       lockedUntil = 0;
-      const go = () => (kind === "notice" ? startWalk(null, true) : startWalk(arg));
+      const go = () => (kind === "notice" ? startWalk(null, true) : kind === "stretchwalk" ? startWalk(null, "stretch") : startWalk(arg));
       if (sleeping || lying() || onBack()) { sleeping = false; feel("sit", 1200); setTimeout(go, 1100); }
       else go();
       break;

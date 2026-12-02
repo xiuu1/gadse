@@ -53,7 +53,7 @@
         <button data-cmd="resume">Resume</button>
         <button data-cmd="home">Call home</button>
       </div>
-      <div class="muted">Triggering anything below pauses the brain so the state stays put (following the mouse, until the mouse is gone).</div>
+      <div class="muted">Triggering a state below puts her in it for as long as she would on her own; then she carries on by herself.</div>
     </div>
 
     <h2>Sitting states</h2>
@@ -81,6 +81,7 @@
     <h2>Chase and play</h2>
     <div class="box btns">
       <button data-cmd="notice">Walk, stop and look</button>
+      <button data-cmd="stretchwalk">Walk, stop and stretch</button>
       <button data-cmd="walk:walk-run">Playful run</button>
       <button data-cmd="chase">Chase</button>
       <button data-cmd="chase:back">… ends on her back</button>
@@ -140,7 +141,7 @@
           b.textContent = n.replace(/^(sit|lie|walk)-/, ""); // the section already says sitting / lying / walking
           b.dataset.cmd = `state:${n}`;
           b.dataset.state = n;
-          const section = n.startsWith("lie") || n.startsWith("sleep") ? "states-lie" : n.startsWith("walk") ? "states-walk" : /^(focus|stand|back)/.test(n) ? "states-play" : "states-sit";
+          const section = n.startsWith("lie") || n.startsWith("sleep") ? "states-lie" : n.startsWith("walk") ? "states-walk" : /^(focus|stand|back|stretch)/.test(n) ? "states-play" : "states-sit";
           $(section).appendChild(b);
         }
         statesBuilt = true;

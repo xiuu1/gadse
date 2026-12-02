@@ -1,0 +1,44 @@
+<!doctype html>
+<!-- Dev-only: the big stretch and the quick one-paw scratch, large, for judging their shapes. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>gadse – stretch and paw</title>
+    <link rel="stylesheet" href="../src/styles.css" />
+    <style>
+      html, body { overflow: auto; background: #e9e6e1; font: 13px system-ui, sans-serif; color: #3a332c; }
+      .grid { display: grid; grid-template-columns: repeat(3, 300px); gap: 8px; padding: 8px; }
+      .cell { background: #f3f1ed; }
+      .art { width: 240px; height: 256px; margin: 4px 30px; }
+      .floor { border-top: 1px solid #c9c2b8; margin-top: -13px; padding: 2px 8px; position: relative; }
+    </style>
+  </head>
+  <body>
+    <div class="grid" id="grid"></div>
+    <script>
+      // ?t=seconds: every cell is stepped to that moment and held there
+      const at = Number(new URLSearchParams(location.search).get("t"));
+      let q = [];
+      if (at) window.requestAnimationFrame = (cb) => q.push(cb);
+    </script>
+    <script src="../src/cat.js"></script>
+    <script>
+      // [label, first state, then this state (after a second), facing]
+      for (const [label, from, state, dir] of [
+        ["stretch", "sit", "stretch", 1], ["stretch, facing left", "sit", "stretch", -1], ["focus (to compare)", "focus", "focus", 1],
+        ["sit-paw", "sit", "sit-paw", 1], ["sit-paw", "sit", "sit-paw", -1], ["sit-scratch (to compare)", "sit", "sit-scratch", 1],
+      ]) {
+        const c = document.createElement("div");
+        c.className = "cell";
+        c.innerHTML = `<div class="art"></div><div class="floor">${label}</div>`;
+        grid.appendChild(c);
+        const cat = GadseRig.create(c.querySelector(".art"), { state: from });
+        cat.setFacing(dir);
+        if (at) cat.setState(state);
+        else setTimeout(() => cat.setState(state), 1000);
+        (window.cats ||= {})[label + dir] = cat;
+      }
+      if (at) for (let ms = performance.now(), end = ms + at * 1000; ms < end; ms += 16) { const c = q; q = []; c.forEach((f) => f(ms)); }
+    </script>
+  </body>
+</html>
