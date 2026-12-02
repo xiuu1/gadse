@@ -26,6 +26,10 @@ struct Settings {
     size: f64,
     /// autostart is on by default: it gets switched on once, on the first run
     autostart_initialized: bool,
+    /// the first-start intro (the parcel she arrives in) has been played to the end
+    intro_done: bool,
+    /// what she's called (chosen in the intro)
+    name: String,
     /// from before there were modes: only read, to pick the mode (see load_settings)
     #[serde(skip_serializing)]
     roam: Option<bool>,
@@ -44,6 +48,8 @@ impl Default for Settings {
             letters: true,
             size: 0.85,
             autostart_initialized: false,
+            intro_done: false,
+            name: String::new(),
             roam: None,
             follow: None,
         }
@@ -89,6 +95,12 @@ fn save_settings(app: &AppHandle, settings: &Settings) {
 
 /// Puts the cat window on the top layer, or on the desktop layer (below all
 /// other windows, but still visible on the desktop and after "Show desktop").
+/// Until the intro is done she stays on the top layer either way: the name
+/// field needs a window that can take the keyboard (desktop mode can't).
+fn on_top(settings: &Settings) -> bool {
+    settings.always_on_top || !settings.intro_done
+}
+
 fn apply_layer(app: &AppHandle, always_on_top: bool) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.set_always_on_top(always_on_top);
@@ -138,10 +150,10 @@ fn attach_to_desktop(window: &WebviewWindow, on_desktop: bool) {
     let _ = window.set_always_on_bottom(on_desktop);
 }
 
-fn set_on_top(app: &AppHandle, on_top: bool) {
+fn set_on_top(app: &AppHandle, always_on_top: bool) {
     let mut settings = load_settings(app);
-    settings.always_on_top = on_top;
-    apply_layer(app, on_top);
+    settings.always_on_top = always_on_top;
+    apply_layer(app, on_top(&settings));
     save_settings(app, &settings);
 }
 
@@ -151,6 +163,19 @@ fn set_mode(app: &AppHandle, mode: &str) {
     }
     let mut settings = load_settings(app);
     settings.mode = mode.into();
+    save_settings(app, &settings);
+}
+
+fn set_intro_done(app: &AppHandle, done: bool) {
+    let mut settings = load_settings(app);
+    settings.intro_done = done;
+    save_settings(app, &settings);
+    apply_layer(app, on_top(&settings));
+}
+
+fn set_name(app: &AppHandle, name: &str) {
+    let mut settings = load_settings(app);
+    settings.name = name.trim().chars().take(24).collect();
     save_settings(app, &settings);
 }
 
@@ -187,7 +212,9 @@ fn init_autostart(app: &AppHandle) {
     save_settings(app, &settings);
 }
 
-fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+/// intro: she's still in her parcel (the first-start intro): only what makes
+/// sense before she's out (no mode, no letters).
+fn build_menu(app: &AppHandle, intro: bool) -> tauri::Result<Menu<Wry>> {
     let settings = load_settings(app);
     let autostart_enabled = app.autolaunch().is_enabled().unwrap_or(false);
 
@@ -205,6 +232,9 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     }
     let quit = MenuItem::with_id(app, "quit", "Quit gadse", true, None::<&str>)?;
 
+    if intro {
+        return Menu::with_items(app, &[&on_top, &size, &autostart, &PredefinedMenuItem::separator(app)?, &quit]);
+    }
     Menu::with_items(
         app,
         &[&mode, &on_top, &letters, &size, &autostart, &PredefinedMenuItem::separator(app)?, &quit],
@@ -231,8 +261,8 @@ fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
 /// Called from the cat on right-click: shows the settings menu at the cursor.
 /// The menu is rebuilt each time so it always shows the current state.
 #[tauri::command]
-fn show_menu(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
-    let menu = build_menu(&app).map_err(|e| e.to_string())?;
+fn show_menu(app: AppHandle, window: WebviewWindow, intro: Option<bool>) -> Result<(), String> {
+    let menu = build_menu(&app, intro.unwrap_or(false)).map_err(|e| e.to_string())?;
     window.popup_menu(&menu).map_err(|e| e.to_string())
 }
 
@@ -256,6 +286,8 @@ struct SettingsView {
     letters: bool,
     size: f64,
     autostart: bool,
+    intro_done: bool,
+    name: String,
 }
 
 #[tauri::command]
@@ -267,6 +299,8 @@ fn get_settings(app: AppHandle) -> SettingsView {
         letters: settings.letters,
         size: settings.size,
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
+        intro_done: settings.intro_done,
+        name: settings.name,
     }
 }
 
@@ -279,6 +313,8 @@ fn set_setting(app: AppHandle, key: String, value: serde_json::Value) {
         "letters" => set_letters(&app, on),
         "size" => set_size(&app, value.as_f64().unwrap_or(1.0)),
         "autostart" => set_autostart(&app, on),
+        "intro_done" => set_intro_done(&app, on),
+        "name" => set_name(&app, value.as_str().unwrap_or("")),
         _ => {}
     }
     let _ = app.emit("settings-changed", ());
@@ -427,7 +463,7 @@ fn main() {
             }
 
             let handle = app.handle().clone();
-            apply_layer(&handle, load_settings(&handle).always_on_top);
+            apply_layer(&handle, on_top(&load_settings(&handle)));
             init_autostart(&handle);
 
             // Clicking the cat brings it to the front; in desktop mode, sink it back
@@ -436,7 +472,7 @@ fn main() {
                 let handle = handle.clone();
                 window.on_window_event(move |event| {
                     if let tauri::WindowEvent::Focused(false) = event {
-                        if !load_settings(&handle).always_on_top {
+                        if !on_top(&load_settings(&handle)) {
                             apply_layer(&handle, false);
                         }
                     }

@@ -10,7 +10,7 @@
 // on top (dangling when picked up, tail lag, landing squash).
 //
 // API: const cat = GadseRig.create(container, { state })
-//   cat.setState(name, overrides?), cat.state, cat.pose
+//   cat.setState(name, overrides?, quick?), cat.state, cat.pose   (quick: change pose in a snap, e.g. springing up)
 //   cat.grab(clientX, clientY, target) before setHeld: where she's held
 //   cat.setHeld(bool), cat.setVelocity(vx, vy)   (px/s while held)
 //   cat.footDrop(), cat.fall(dy, onMove)   (letting go: she drops onto a spot below her feet)
@@ -59,6 +59,7 @@
     stretch: 0, // crouch pose: 1 = a big stretch (front legs far forward, rump up)
     run: 0, // walking: 1 = galloping (long strides, legs working in pairs)
     haunch: 0, // crouching: 1 = gathering herself, about to run off
+    leap: 0, // walking: 1 = in mid-leap (front paws reaching far out ahead, hind legs streaming out behind, all off the ground)
     play: 0, // on her back: how much she plays (see playFrame)
   };
 
@@ -121,7 +122,7 @@
 
 
   // parameters that should change quickly (rate per second; default 3.2)
-  const FAST = { happy: 16, closed: 9, spark: 14, eye: 7, lid: 6, purr: 10, scratch: 6, paw: 6, run: 9, haunch: 2.2, stretch: 1.3 };
+  const FAST = { happy: 16, closed: 9, spark: 14, eye: 7, lid: 6, purr: 10, scratch: 6, paw: 6, run: 9, haunch: 2.2, stretch: 1.3, leap: 12 };
 
   // ---------------------------------------------------------------------------
   // Pose geometry
@@ -1976,12 +1977,19 @@
           const lift = Math.max(0, Math.sin(a));
           // the foot swings forward a bit faster than it pushes back
           const swingAt = (b) => -stride * Math.cos(b + 0.35 * Math.sin(b)) * G.m;
-          const swing = swingAt(a), hipSwing = haul.run ? lerp(swing, swingAt(a - 0.45), haul.run) : swing;
+          let swing = swingAt(a);
+          const hipSwing = haul.run ? lerp(swing, swingAt(a - 0.45), haul.run) : swing;
+          // in mid-leap the front paws reach far out ahead and the hind legs
+          // stream out behind (paws first), whatever step they were in; leaping
+          // toward us they hang down under her instead (seen from the front,
+          // streaming out behind would lift them up over her back)
+          const lp = clamp(cur.leap, 0, 1);
+          if (lp) swing = lerp(swing, (L.hind ? -1.35 * (1 - 0.8 * Math.max(0, down)) : 1.6) * POSES.walk.runStride, lp);
           const fx = L.x + swing;
           // galloping up or down the screen the hips go along with a long step
           // (or the legs would lie flat)
           const ride = 0.6 * rk * smooth(0, 0.3, steep) * (1 - 0.4 * rear);
-          const up = (1 - ride) * stepUp * lift * lift * (3 - 2 * lift) * Math.max(G.lift, 0.9 * V.s);
+          const up = lerp((1 - ride) * stepUp * lift * lift * (3 - 2 * lift) * Math.max(G.lift, 0.9 * V.s), 0, lp);
           // the hip/shoulder rides with the body and rolls up with its leg
           // (from the front left and right are alike, the hind feet further away)
           const far = lerp(L.far ? 1 : 0, 0.5, V.s), behind = L.hind ? 5 * V.s * (1 - Math.min(1, 2 * Math.abs(down))) : 0;
@@ -2475,13 +2483,16 @@
         return out;
       },
       // switch to a state; a state with the other pose also lies down / gets up
-      setState(name, overrides = {}) {
+      setState(name, overrides = {}, quick = false) {
         if (!STATES[name]) return;
         stateName = name;
         setTargets(name, overrides);
-        api.setPose(STATES[name].pose);
+        // (in a snap, the body takes its new shape at once too, or it would
+        // grow into it after the pose has changed)
+        if (quick) for (const k of ["leap", "run"]) cur[k] = target[k];
+        api.setPose(STATES[name].pose, quick);
       },
-      setPose(p) {
+      setPose(p, quick = false) {
         if (p === pose) return;
         yawn = smack = null; // changing pose swallows a yawn
         // a new change of mind finishes the old one (one that's only just begun
@@ -2503,7 +2514,7 @@
           }
         } else if (shown !== "walk") leaving = null;
         frozen.trans = null;
-        trans = p === shown ? null : { from: shown, to: p, t0: t, dur: transDur(shown, p, held) };
+        trans = p === shown ? null : { from: shown, to: p, t0: t, dur: quick ? 0.12 : transDur(shown, p, held) };
       },
       // remember where the pointer went down; returns "head" | "body"
       // (tail and ears can't be grabbed at all, see styles.css)

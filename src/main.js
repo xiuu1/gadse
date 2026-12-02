@@ -78,7 +78,7 @@ function brainTick() {
   if (!brainPaused) fangTick();
   // animation frames can pause while the window is hidden: don't stay stuck mid-walk
   if (walk && performance.now() - walk.last > 3000) stopWalk();
-  if (held || brainPaused || walk || walkStarting || chase || outing || now < lockedUntil) return;
+  if (intro || held || brainPaused || walk || walkStarting || chase || outing || now < lockedUntil) return;
 
   if (sleeping) {
     if (mood.energy >= 1) wakeUp(false);
@@ -165,6 +165,8 @@ function fangTick() {
 let roamAllowed = !TAURI; // the browser preview always roams; the app asks the settings
 let lettersAllowed = true; // right-click menu → "Bring letters"
 let onTop = true;
+let introDone = !TAURI; // (the preview asks localStorage, see the start)
+let catName = "";
 let walk = null; // { ux, uy, x, y, toX, toY, speed, t0, last }
 let walkStarting = false;
 
@@ -174,6 +176,8 @@ async function loadSettings() {
   roamAllowed = s.mode === "wander";
   lettersAllowed = s.letters !== false;
   onTop = !!s.always_on_top;
+  introDone = !!s.intro_done;
+  catName = s.name || "";
   setFollowing(s.mode === "follow");
   setSize(s.size || 1);
   // (following, she keeps going; only what doesn't fit the mode is dropped)
@@ -196,6 +200,7 @@ function setSize(s) {
   stage.style.transformOrigin = `120px ${GROUND}px`;
   stage.style.transform = size === 1 ? "" : `scale(${size})`;
   placeLetter();
+  if (intro) intro.refresh(); // (the parcel's perspective)
 }
 
 // how far the window (mover coords, logical px) may go left and right, up and
@@ -422,7 +427,7 @@ function setFollowing(on) {
   if (on) strollOn = null;
 }
 setInterval(async () => {
-  if (!following || brainPaused || sleeping || cat.letterAt) return;
+  if (!following || intro || brainPaused || sleeping || cat.letterAt) return;
   if (walk || walkStarting || held || press || drag || chase || outing || (Date.now() < lockedUntil && !dozing)) return;
   const to = followTarget();
   if (!to) return;
@@ -729,7 +734,7 @@ function backWithLetter() {
 
 // what the notes say. Scribbled by a cat, so: lowercase, short.
 const NOTES = [
-  "i love u",
+  "{name} loves u", // (her name, once she has one)
   "what's up pookie",
   "*meow* (<3)",
   "i want to bite u",
@@ -753,7 +758,8 @@ function pickNote() {
   const h = new Date().getHours();
   if ((h >= 23 || h < 4) && Math.random() < 0.4) return "it's late.\ngo to bed.\ni'll keep watch";
   if (!noteBag.length) noteBag = [...NOTES].sort(() => Math.random() - 0.5); // each once before repeats
-  return noteBag.pop();
+  const note = noteBag.pop();
+  return note.includes("{name}") ? (catName ? note.replace("{name}", catName) : "i love u") : note;
 }
 
 // clicked while she holds it: she drops it in front of her, happily
@@ -1204,13 +1210,13 @@ function setIgnore(v) {
 function overCat(x, y) {
   if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) return false;
   const el = document.elementFromPoint(x, y);
-  return !!(el && el.closest && el.closest(".cat .rig, .cat .floor-letter, .cat .note"));
+  return !!(el && el.closest && el.closest(".cat .rig, .cat .floor-letter, .cat .note, .intro-hit"));
 }
 
 async function hoverLoop() {
   for (;;) {
     await new Promise((r) => setTimeout(r, 33));
-    if (drag || press) {
+    if (drag || press || introPress) {
       setIgnore(false);
       continue;
     }
@@ -1253,6 +1259,8 @@ let drag = null; // { sx, sy, wx, wy, ready }
 // parts of the window never react.
 svg.addEventListener("pointerdown", (e) => {
   if (e.button !== 0) return;
+  // the intro has her: a tap is its next step (no petting, no dragging)
+  if (intro) return; // (the stage's own handler takes it: see the intro below)
   // the letter on the floor opens, the open note closes
   const part = cat.letterPart(e.target);
   if (part) {
@@ -1325,7 +1333,7 @@ svg.addEventListener("contextmenu", (e) => {
   press = null;
   stopWalk();
   if (following) lockedUntil = Date.now() + 5000; // (while you choose)
-  if (TAURI) TAURI.core.invoke("show_menu");
+  if (TAURI) TAURI.core.invoke("show_menu", { intro: !!intro });
 });
 
 // ---------------------------------------------------------------------------
@@ -1458,6 +1466,10 @@ function devCommand(cmd) {
     case "home":
       goHome();
       break;
+    case "intro": // play the first-start intro again from the start, or from a step (the name it asks for is saved)
+      startIntro(true);
+      if (arg && intro) intro.skipTo(Number(arg));
+      break;
   }
 }
 
@@ -1515,27 +1527,161 @@ async function goHome() {
 }
 
 // ---------------------------------------------------------------------------
+// First start: she arrives in a parcel (intro.js). Until it has been played to
+// the end once, every start begins with it. Meanwhile the brain leaves her be.
+// ---------------------------------------------------------------------------
+let intro = null;
+
+// The parcel can be picked up and moved (her window moves, like dragging her);
+// a press that doesn't move is a tap: the intro's next step. It can't go
+// higher than leaves room above it for everything the intro shows there (the
+// bubble with the name field over her head, the hop out), at full size, nor
+// off the sides or below the floor. Let go close above the floor, it settles
+// onto it.
+const INTRO_ROOM = 420; // logical px above the box's floor line
+const INTRO_LEFT = 60; // logical px left of her spot that the box and its flaps take up
+let introPress = null; // { sx, sy, moved, wx, wy, b }
+async function introBounds() {
+  // (the box stands left of her spot, with its flaps out: INTRO_LEFT more room)
+  if (!win) return { min: INTRO_LEFT, max: window.innerWidth - 240, minY: INTRO_ROOM - GROUND, maxY: window.innerHeight - GROUND };
+  const a = await screenArea();
+  if (!a) return null;
+  return {
+    min: a.x / a.scale - PAD + INTRO_LEFT, max: (a.x + a.w) / a.scale - PAD - 240,
+    minY: a.y / a.scale + INTRO_ROOM - PAD - GROUND, maxY: (a.y + a.h) / a.scale - PAD - GROUND,
+  };
+}
+
+function introMoved() {
+  if (win) {
+    winInfo.x = Math.round(mover.x * winInfo.scale);
+    winInfo.y = Math.round(mover.y * winInfo.scale);
+  }
+  if (intro) intro.refresh();
+}
+const introClamp = (p, x, y) => [clamp(x, p.b.min, p.b.max), clamp(y, p.b.minY, Math.max(p.b.minY, p.b.maxY))];
+
+stage.addEventListener("pointerdown", (e) => {
+  if (!intro || e.button !== 0 || introPress) return;
+  if (e.target.closest && e.target.closest(".intro-form")) return; // (typing the name)
+  const p = (introPress = { sx: e.screenX, sy: e.screenY, moved: false, b: null, cat: svg.contains(e.target) });
+  document.documentElement.classList.add("dragging"); // (the grabbing hand right away)
+  try { stage.setPointerCapture(e.pointerId); } catch {} // keep the moves outside the window
+  (async () => {
+    const b = await introBounds();
+    await mover.begin();
+    p.wx = mover.x;
+    p.wy = mover.y;
+    p.b = b;
+  })();
+});
+stage.addEventListener("pointermove", (e) => {
+  const p = introPress;
+  if (!p) return;
+  if (!p.moved && Math.hypot(e.screenX - p.sx, e.screenY - p.sy) < 5) return;
+  p.moved = true;
+  document.documentElement.classList.add("dragging");
+  if (!p.b) return; // (still asking where she is)
+  [mover.x, mover.y] = introClamp(p, p.wx + e.screenX - p.sx, p.wy + e.screenY - p.sy);
+  mover.moveTo(mover.x, mover.y);
+  introMoved(); // (its perspective changes as it goes)
+});
+async function introRelease(e) {
+  const p = introPress;
+  if (!p) return;
+  introPress = null;
+  document.documentElement.classList.remove("dragging");
+  if (!p.moved) {
+    if (e.type === "pointerup" && intro) intro.tap(e, p.cat);
+    return;
+  }
+  if (p.b && p.b.maxY - mover.y < SNAP && mover.y < p.b.maxY) {
+    mover.y = p.b.maxY; // settles onto the floor
+    mover.moveTo(mover.x, mover.y);
+    introMoved();
+  }
+  await mover.idle();
+  await refreshWindowInfo();
+  if (intro) intro.refresh();
+}
+stage.addEventListener("pointerup", introRelease);
+stage.addEventListener("lostpointercapture", introRelease);
+stage.addEventListener("pointercancel", introRelease);
+
+// again: throw away one that's running (or still fading) and start afresh
+let introLast = null;
+function startIntro(again = false) {
+  if (!window.GadseIntro) return; // (pages without intro.js: no intro)
+  if (intro && !again) return;
+  if (introLast) introLast.cleanup();
+  intro = null;
+  stopWalk();
+  if (outing) cancelOuting();
+  cat.clearLetter();
+  sleeping = false;
+  dozing = null;
+  brainPaused = false;
+  strollOn = null;
+  const me = (intro = introLast = GadseIntro.create({
+    stage, svg, cat,
+    // the window doesn't take the keyboard by itself (focus: false)
+    focus: () => (win ? win.setFocus().catch(() => {}) : null),
+    menu: () => { if (TAURI) TAURI.core.invoke("show_menu", { intro: true }); },
+    save: async (name) => {
+      catName = name;
+      introDone = true;
+      if (TAURI) {
+        // one after the other: each one rewrites the whole settings file
+        await TAURI.core.invoke("set_setting", { key: "name", value: name });
+        await TAURI.core.invoke("set_setting", { key: "intro_done", value: true });
+      } else {
+        localStorage.setItem("gadse.name", name);
+        localStorage.setItem("gadse.intro", "done");
+      }
+    },
+    // she's out of the box and on her own
+    done: () => {
+      if (intro === me) intro = null;
+      // (however long the parcel stood there, she arrives fresh)
+      mood.energy = Math.max(mood.energy, 0.85);
+      mood.affection = Math.max(mood.affection, 0.75);
+      lastState = "sit";
+      stateUntil = Date.now() + rand(8000, 12000); // (she takes in her new home first)
+      lockedUntil = Date.now() + 2500;
+    },
+  }));
+}
+
+// ---------------------------------------------------------------------------
 // Start
 // ---------------------------------------------------------------------------
 (async () => {
+  if (!win) {
+    // the preview: once like the app (add ?intro to the address to see it again)
+    introDone = localStorage.getItem("gadse.intro") === "done" && !/[?&]intro\b/.test(location.search);
+    catName = localStorage.getItem("gadse.name") || "";
+  }
   if (win) {
     TAURI.event.listen("reset-position", goHome);
     TAURI.event.listen("dev", (e) => devCommand(e.payload));
     TAURI.event.listen("settings-changed", loadSettings);
     await loadSettings();
     await goHome();
+    // (set up before she's shown, so she never flashes outside the box)
+    if (!introDone) startIntro();
     await win.show();
     hoverLoop();
     if (await TAURI.core.invoke("is_dev")) startStats();
     setInterval(() => { if (!drag && !walk) refreshWindowInfo(); }, 2000);
   }
-  feel("sit", 3000);
+  if (!introDone && !intro) startIntro();
+  if (!intro) feel("sit", 3000);
   setInterval(brainTick, 1000);
 })();
 
 // handy for previewing: GadseDebug.cat.setState("lie-watch"), GadseDebug.mood.energy = 0.2
 window.GadseDebug = {
-  mood, cat, dev: devCommand, walk: startWalk, get at() { return [mover.x, mover.y]; }, outing: startOuting, setSize,
+  mood, cat, dev: devCommand, intro: startIntro, get introNow() { return intro; }, get name() { return catName; }, walk: startWalk, get at() { return [mover.x, mover.y]; }, outing: startOuting, setSize,
   chase: startChase, get chasing() { return chase && chase.phase; },
   get walking() { return !!walk; }, get following() { return following; }, follow: setFollowing, get sleeping() { return sleeping; },
   get outing_() { return outing && outing.phase; }, get letter() { return cat.letterAt; },
