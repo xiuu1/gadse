@@ -17,7 +17,7 @@ body {
   -webkit-user-select: none;
 }
 
-/* the cat's own 240×256 box; it gets offset while the window is enlarged during a drag */
+/* the cat's own 240×256 box; in the app it sits PAD in from the window's edges (main.js) */
 #stage { position: absolute; left: 0; top: 0; width: 240px; height: 256px; }
 
 /* only painted parts of the cat take the mouse; the empty svg box doesn't */
@@ -32,7 +32,6 @@ body {
 /* silhouette */
 .cat .sil { fill: var(--ink); }
 .cat .tail { fill: var(--ink); }
-.cat .shadow { fill: rgba(0, 0, 0, 0.2); pointer-events: none; }
 
 /* face: chalky two-tone rings, black inside (they poke out of the head) */
 .cat .ring-outer { fill: var(--ink); stroke: #ebe8e2; stroke-width: 5.6; }
@@ -44,7 +43,6 @@ body {
 /* crouching: the head is drawn smaller */
 .cat .rig-crouch .ring-outer { stroke-width: 6.6; }
 .cat .rig-crouch .line { stroke-width: 6; }
-.cat .ring-inner { display: none; }
 .cat .lid { fill: var(--ink); }
 .cat .line { fill: none; stroke: #e6e3dd; stroke-width: 5; stroke-linecap: round; }
 .cat .ticks path, .cat .spark path { fill: none; stroke: var(--chalk); stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -81,7 +79,6 @@ body {
 .cat .fangs { fill: #fbf8f2; }
 /* biting a letter: outlined, so they show on the pale paper */
 .cat .fangs.biting { stroke: var(--ink); stroke-width: 1.1; stroke-linejoin: round; }
-
 
 /* yawning: small smooth shapes, no outlines, in quiet colours that sit softly
    in her black face: a dusky red mouth, a slightly lighter tongue, soft
@@ -120,7 +117,7 @@ body {
   84% { transform: rotate(calc(-0.8deg * var(--shake))); }
   100% { transform: none; }
 }
-/* the flaps pop open */
+/* the empty box shrinks away once she's out */
 @keyframes introgone {
   0% { transform: none; opacity: 1; }
   100% { transform: scale(0.55, 0.35); opacity: 0; }

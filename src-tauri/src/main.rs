@@ -150,48 +150,43 @@ fn attach_to_desktop(window: &WebviewWindow, on_desktop: bool) {
     let _ = window.set_always_on_bottom(on_desktop);
 }
 
-fn set_on_top(app: &AppHandle, always_on_top: bool) {
+/// Changes the stored settings and saves them; returns what they are now.
+fn update_settings(app: &AppHandle, change: impl FnOnce(&mut Settings)) -> Settings {
     let mut settings = load_settings(app);
-    settings.always_on_top = always_on_top;
-    apply_layer(app, on_top(&settings));
+    change(&mut settings);
     save_settings(app, &settings);
+    settings
+}
+
+fn set_on_top(app: &AppHandle, always_on_top: bool) {
+    let settings = update_settings(app, |s| s.always_on_top = always_on_top);
+    apply_layer(app, on_top(&settings));
 }
 
 fn set_mode(app: &AppHandle, mode: &str) {
-    if !MODES.iter().any(|(id, _)| *id == mode) {
-        return;
+    if MODES.iter().any(|(id, _)| *id == mode) {
+        update_settings(app, |s| s.mode = mode.into());
     }
-    let mut settings = load_settings(app);
-    settings.mode = mode.into();
-    save_settings(app, &settings);
 }
 
 fn set_intro_done(app: &AppHandle, done: bool) {
-    let mut settings = load_settings(app);
-    settings.intro_done = done;
-    save_settings(app, &settings);
+    let settings = update_settings(app, |s| s.intro_done = done);
     apply_layer(app, on_top(&settings));
 }
 
 fn set_name(app: &AppHandle, name: &str) {
-    let mut settings = load_settings(app);
-    settings.name = name.trim().chars().take(24).collect();
-    save_settings(app, &settings);
+    update_settings(app, |s| s.name = name.trim().chars().take(24).collect());
 }
 
 fn set_letters(app: &AppHandle, letters: bool) {
-    let mut settings = load_settings(app);
-    settings.letters = letters;
-    save_settings(app, &settings);
+    update_settings(app, |s| s.letters = letters);
 }
 
 /// The sizes offered in the menu: full size is the largest.
 const SIZES: [(f64, &str); 4] = [(1.0, "Big"), (0.85, "Medium"), (0.7, "Small"), (0.55, "Tiny")];
 
 fn set_size(app: &AppHandle, size: f64) {
-    let mut settings = load_settings(app);
-    settings.size = size.clamp(0.3, 1.0);
-    save_settings(app, &settings);
+    update_settings(app, |s| s.size = size.clamp(0.3, 1.0));
 }
 
 fn set_autostart(app: &AppHandle, enabled: bool) {
@@ -203,13 +198,11 @@ fn set_autostart(app: &AppHandle, enabled: bool) {
 /// After that it's the user's choice (and the OS keeps the state). Debug builds
 /// skip this so `tauri dev` doesn't register the dev binary for autostart.
 fn init_autostart(app: &AppHandle) {
-    let mut settings = load_settings(app);
-    if settings.autostart_initialized || cfg!(debug_assertions) {
+    if cfg!(debug_assertions) || load_settings(app).autostart_initialized {
         return;
     }
     set_autostart(app, true);
-    settings.autostart_initialized = true;
-    save_settings(app, &settings);
+    update_settings(app, |s| s.autostart_initialized = true);
 }
 
 /// intro: she's still in her parcel (the first-start intro): only what makes
@@ -279,29 +272,17 @@ fn is_dev() -> bool {
     dev_mode()
 }
 
+/// The stored settings, plus the autostart state the OS keeps.
 #[derive(Serialize)]
 struct SettingsView {
-    always_on_top: bool,
-    mode: String,
-    letters: bool,
-    size: f64,
+    #[serde(flatten)]
+    settings: Settings,
     autostart: bool,
-    intro_done: bool,
-    name: String,
 }
 
 #[tauri::command]
 fn get_settings(app: AppHandle) -> SettingsView {
-    let settings = load_settings(&app);
-    SettingsView {
-        always_on_top: settings.always_on_top,
-        mode: settings.mode,
-        letters: settings.letters,
-        size: settings.size,
-        autostart: app.autolaunch().is_enabled().unwrap_or(false),
-        intro_done: settings.intro_done,
-        name: settings.name,
-    }
+    SettingsView { settings: load_settings(&app), autostart: app.autolaunch().is_enabled().unwrap_or(false) }
 }
 
 #[tauri::command]
@@ -420,32 +401,6 @@ fn quit(app: AppHandle) {
     app.exit(0);
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn mode(stored: &str) -> String {
-        read_settings(Some(stored)).mode
-    }
-
-    #[test]
-    fn mode_from_settings() {
-        assert_eq!(read_settings(None).mode, "wander");
-        assert_eq!(mode("{}"), "wander");
-        assert_eq!(mode(r#"{"mode":"stay"}"#), "stay");
-        assert_eq!(mode(r#"{"mode":"follow"}"#), "follow");
-        assert_eq!(mode(r#"{"mode":"nonsense"}"#), "wander");
-        // from before there were modes
-        assert_eq!(mode(r#"{"roam":true}"#), "wander");
-        assert_eq!(mode(r#"{"roam":false}"#), "stay");
-        assert_eq!(mode(r#"{"roam":false,"follow":true}"#), "follow");
-        // a chosen mode wins over the old switches, which aren't written any more
-        assert_eq!(mode(r#"{"mode":"stay","roam":true,"follow":true}"#), "stay");
-        let json = serde_json::to_string(&read_settings(Some(r#"{"roam":false}"#))).unwrap();
-        assert!(json.contains(r#""mode":"stay""#) && !json.contains("roam"));
-    }
-}
-
 fn main() {
     tauri::Builder::default()
         // Must be registered first: launching the app a second time just calls the cat home.
@@ -490,4 +445,30 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("error while running gadse");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mode(stored: &str) -> String {
+        read_settings(Some(stored)).mode
+    }
+
+    #[test]
+    fn mode_from_settings() {
+        assert_eq!(read_settings(None).mode, "wander");
+        assert_eq!(mode("{}"), "wander");
+        assert_eq!(mode(r#"{"mode":"stay"}"#), "stay");
+        assert_eq!(mode(r#"{"mode":"follow"}"#), "follow");
+        assert_eq!(mode(r#"{"mode":"nonsense"}"#), "wander");
+        // from before there were modes
+        assert_eq!(mode(r#"{"roam":true}"#), "wander");
+        assert_eq!(mode(r#"{"roam":false}"#), "stay");
+        assert_eq!(mode(r#"{"roam":false,"follow":true}"#), "follow");
+        // a chosen mode wins over the old switches, which aren't written any more
+        assert_eq!(mode(r#"{"mode":"stay","roam":true,"follow":true}"#), "stay");
+        let json = serde_json::to_string(&read_settings(Some(r#"{"roam":false}"#))).unwrap();
+        assert!(json.contains(r#""mode":"stay""#) && !json.contains("roam"));
+    }
 }

@@ -37,6 +37,14 @@ function feel(name, ms, overrides) {
   stateUntil = Date.now() + ms;
 }
 
+// how long she stays in a state she has picked for herself
+function howLong(name) {
+  if (name === "sit-scratch") return rand(6000, 11000); // a bout or two of strokes
+  if (name === "sit-paw") return rand(3500, 5000); // a stroke or two, then the paw rests
+  if (name === "stretch") return rand(3200, 4500);
+  return name === "sit" || name === "lie" ? rand(4000, 9000) : rand(6000, 14000);
+}
+
 // pick the next state for the pose she's in; weights depend on mood
 function chooseState() {
   const { energy, affection } = mood;
@@ -132,11 +140,7 @@ function brainTick() {
   if (roam && mood.energy > 0.45 && Math.random() < 0.12 + 0.2 * mood.energy) return startWalk();
 
   const next = chooseState();
-  const calm = next === "sit" || next === "lie";
-  if (next === "sit-scratch") return feel(next, rand(6000, 11000)); // a bout or two of strokes
-  if (next === "sit-paw") return feel(next, rand(3500, 5000)); // a stroke or two, then the paw rests
-  if (next === "stretch") return stretch();
-  feel(next, calm ? rand(4000, 9000) : rand(6000, 14000));
+  feel(next, howLong(next));
 }
 
 // ---------------------------------------------------------------------------
@@ -377,14 +381,7 @@ function walkStep(now) {
   w.x = arrived ? w.toX : w.x + w.ux * go;
   w.y = arrived ? w.toY : w.y + w.uy * go;
   cat.setPace(w.speed * ramp);
-  mover.x = w.x;
-  mover.y = w.y;
-  mover.moveTo(w.x, w.y);
-  if (win) {
-    // keep the click-through hit test in step with the moving window
-    winInfo.x = Math.round(w.x * winInfo.scale);
-    winInfo.y = Math.round(w.y * winInfo.scale);
-  }
+  moveCat(w.x, w.y);
   if (arrived) {
     cat.setPace(0);
     walk = null;
@@ -431,6 +428,9 @@ setInterval(async () => {
   if (walk || walkStarting || held || press || drag || chase || outing || (Date.now() < lockedUntil && !dozing)) return;
   const to = followTarget();
   if (!to) return;
+  // close by (going by where her window was last seen, which is kept up to
+  // date as it moves): nothing to do, and no need to ask where everything is
+  if (win && Math.hypot(to[0] - winInfo.x / winInfo.scale, to[1] - winInfo.y / winInfo.scale) < FOLLOW_GO * size) return void (farSince = 0);
   walkStarting = true;
   try {
     const b = await walkBounds(true);
@@ -495,13 +495,7 @@ function followStep(now) {
   w.x = clamp(w.x + ux * w.v * size * dt, w.b.min, w.b.max);
   w.y = clamp(w.y + uy * w.v * size * dt, w.b.minY, w.b.maxY);
   cat.setPace(w.v);
-  mover.x = w.x;
-  mover.y = w.y;
-  mover.moveTo(w.x, w.y);
-  if (win) {
-    winInfo.x = Math.round(w.x * winInfo.scale);
-    winInfo.y = Math.round(w.y * winInfo.scale);
-  }
+  moveCat(w.x, w.y);
   requestAnimationFrame(followStep);
 }
 
@@ -757,7 +751,14 @@ let noteBag = [];
 function pickNote() {
   const h = new Date().getHours();
   if ((h >= 23 || h < 4) && Math.random() < 0.4) return "it's late.\ngo to bed.\ni'll keep watch";
-  if (!noteBag.length) noteBag = [...NOTES].sort(() => Math.random() - 0.5); // each once before repeats
+  if (!noteBag.length) {
+    // each once before any repeats
+    noteBag = [...NOTES];
+    for (let i = noteBag.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [noteBag[i], noteBag[j]] = [noteBag[j], noteBag[i]];
+    }
+  }
   const note = noteBag.pop();
   return note.includes("{name}") ? (catName ? note.replace("{name}", catName) : "i love u") : note;
 }
@@ -870,15 +871,7 @@ function cancelOuting() {
   clearTimeout(o.timer);
   if (o.phase !== "back") cat.setLetter(false, true);
   const x = clamp(mover.x, o.b.min, o.b.max);
-  if (x !== mover.x || o.phase === "away") {
-    mover.x = x;
-    mover.y = o.y;
-    mover.moveTo(x, o.y);
-    if (win) {
-      winInfo.x = Math.round(x * winInfo.scale);
-      winInfo.y = Math.round(o.y * winInfo.scale);
-    }
-  }
+  if (x !== mover.x || o.phase === "away") moveCat(x, o.y);
   setAway(false);
 }
 
@@ -979,7 +972,7 @@ function wakeUp(startled) {
 // a big stretch, front down and rump up, for a few seconds; then she sits
 // (brainTick)
 function stretch() {
-  feel("stretch", rand(3200, 4500));
+  feel("stretch", howLong("stretch"));
 }
 
 // ---------------------------------------------------------------------------
@@ -1033,6 +1026,8 @@ function startHeld() {
   sleeping = false;
   svg.classList.add("held");
   document.documentElement.classList.add("dragging");
+  clearInterval(motionTimer);
+  motionTimer = setInterval(feedMotion, 30);
   cat.setHeld(true); // first, so getting up from lying is quick
   cat.setState("held", HELD_FACE[grabbedBy] || {});
 }
@@ -1113,6 +1108,7 @@ async function dropDown() {
 
 function endHeld() {
   held = false;
+  clearInterval(motionTimer);
   svg.classList.remove("held");
   document.documentElement.classList.remove("dragging");
   cat.setVelocity(0, 0);
@@ -1152,11 +1148,6 @@ const mover = win
         this.x = p.x / s;
         this.y = p.y / s;
       },
-      async grow() {},
-      async shrink() {
-        await this.idle();
-        refreshWindowInfo();
-      },
       // position updates are coalesced: never more than one in flight
       pending: null, busy: false,
       moveTo(x, y) {
@@ -1180,17 +1171,33 @@ const mover = win
       // browser preview: move the stage inside the page
       x: 0, y: 0,
       async begin() { this.x = stage.offsetLeft; this.y = stage.offsetTop; },
-      async grow() {},
-      async shrink() {},
       moveTo(x, y) { stage.style.left = `${x}px`; stage.style.top = `${y}px`; },
       async idle() {},
     };
 
+// she (her window) goes to (x, y), a walk's or a drag's next step; the
+// click-through hit test below is kept in step with the moving window
+function moveCat(x, y) {
+  mover.x = x;
+  mover.y = y;
+  mover.moveTo(x, y);
+  if (win) {
+    winInfo.x = Math.round(x * winInfo.scale);
+    winInfo.y = Math.round(y * winInfo.scale);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Click-through: the big transparent window must not block clicks on whatever
 // is underneath. ~30 times a second we check whether the cursor is over the cat
-// herself; only then does the window accept the mouse.
+// herself; only then does the window accept the mouse. While the cursor is
+// nowhere near her window we look less often: it has all of PAD to cross
+// before it gets to her, so nothing is missed (and every look is a round trip
+// to the Rust side).
 // ---------------------------------------------------------------------------
+const HOVER_MS = 33, HOVER_FAR_MS = 120;
+const HOVER_NEAR = 150; // logical px around her window that still count as near
+let cursorNear = true;
 const winInfo = { x: 0, y: 0, scale: 1 };
 async function refreshWindowInfo() {
   if (!win) return;
@@ -1215,7 +1222,9 @@ function overCat(x, y) {
 
 async function hoverLoop() {
   for (;;) {
-    await new Promise((r) => setTimeout(r, 33));
+    // (walking after the pointer she needs to know where it is all the time)
+    const near = cursorNear || (walk && walk.follow);
+    await new Promise((r) => setTimeout(r, near ? HOVER_MS : HOVER_FAR_MS));
     if (drag || press || introPress) {
       setIgnore(false);
       continue;
@@ -1226,8 +1235,10 @@ async function hoverLoop() {
       cursor.y = c.y;
       const x = (c.x - winInfo.x) / winInfo.scale;
       const y = (c.y - winInfo.y) / winInfo.scale;
+      cursorNear = x > -HOVER_NEAR && y > -HOVER_NEAR && x < window.innerWidth + HOVER_NEAR && y < window.innerHeight + HOVER_NEAR;
       setIgnore(!overCat(x, y));
     } catch {
+      cursorNear = true;
       setIgnore(false);
     }
   }
@@ -1244,16 +1255,16 @@ function trackMotion(x, y) {
   }
   motion.x = x; motion.y = y; motion.t = now;
 }
-setInterval(() => {
-  if (!held) return;
+let motionTimer = 0; // (runs while she's held)
+function feedMotion() {
   if (performance.now() - motion.t > 50) {
     motion.vx *= 0.55;
     motion.vy *= 0.55;
   }
   cat.setVelocity(motion.vx, motion.vy);
-}, 30);
+}
 
-let drag = null; // { sx, sy, wx, wy, ready }
+let drag = null; // { sx, sy, wx, wy, ready, starting }
 
 // Pointer events on an SVG only fire on painted shapes, so the transparent
 // parts of the window never react.
@@ -1293,14 +1304,13 @@ svg.addEventListener("pointermove", async (e) => {
   trackMotion(e.screenX, e.screenY);
   startHeld();
   const d = drag;
-  d.growing = (async () => {
+  d.starting = (async () => {
     await mover.begin();
-    await mover.grow();
     d.wx = mover.x;
     d.wy = mover.y;
   })();
-  await d.growing;
-  if (drag !== d) return; // released while we were growing
+  await d.starting;
+  if (drag !== d) return; // released while we were asking where she is
   d.ready = true;
   mover.moveTo(d.wx + motion.x - d.sx, d.wy + motion.y - d.sy);
 });
@@ -1309,13 +1319,14 @@ async function release(e) {
   if (drag) {
     const d = drag;
     drag = null;
-    await d.growing;
+    await d.starting;
     await mover.idle();
     mover.x = d.wx + motion.x - d.sx;
     mover.y = d.wy + motion.y - d.sy;
     await dropDown();
     endHeld();
-    await mover.shrink();
+    await mover.idle();
+    refreshWindowInfo();
   } else if (press && e.type === "pointerup") {
     press = null;
     pet(e.clientX);
@@ -1337,7 +1348,7 @@ svg.addEventListener("contextmenu", (e) => {
 });
 
 // ---------------------------------------------------------------------------
-// Dev menu (debug builds): trigger any state from the right-click menu.
+// Dev panel (started with --dev, see dev.html): trigger any state.
 // She just goes into it, for as long as she would on her own, and then
 // carries on deciding for herself (the brain keeps running; "pause" stops it).
 // ---------------------------------------------------------------------------
@@ -1347,9 +1358,12 @@ let devShow = 0; // the latest state picked in the dev panel
 function devCommand(cmd) {
   const [kind, arg] = cmd.split(":");
   const hold = () => { stopWalk(); brainPaused = false; lockedUntil = 0; };
-  // as long as she'd stay in it on her own
-  const lasts = (name) =>
-    name === "sit-paw" ? rand(3500, 5000) : name === "stretch" ? rand(3200, 4500) : name === "sit-scratch" ? rand(6000, 11000) : rand(6000, 14000);
+  // lying (or asleep) she sits up first, then she's off
+  const upThen = (go) => {
+    hold();
+    if (sleeping || lying() || onBack()) { sleeping = false; feel("sit", 1200); setTimeout(go, 1100); }
+    else go();
+  };
   // from her back she never goes straight into lying: she sits up first
   const show = (name) => {
     const lies = /^(lie|sleep)/.test(name);
@@ -1363,7 +1377,7 @@ function devCommand(cmd) {
     sleeping = name.startsWith("sleep");
     // (asleep, she wakes up once her energy is full again: leave her a nap)
     if (sleeping) mood.energy = Math.min(mood.energy, 0.9);
-    feel(name, lasts(name));
+    feel(name, howLong(name)); // as long as she'd stay in it on her own
   };
   switch (kind) {
     case "state":
@@ -1412,39 +1426,19 @@ function devCommand(cmd) {
       break;
     case "stretchwalk": // …on which she stops for a big stretch
     case "notice": // …on which something catches her attention
-    case "walk": { // go for a stroll now in this style (even when roaming is off)
-      stopWalk();
-      brainPaused = false;
-      lockedUntil = 0;
-      const go = () => (kind === "notice" ? startWalk(null, true) : kind === "stretchwalk" ? startWalk(null, "stretch") : startWalk(arg));
-      if (sleeping || lying() || onBack()) { sleeping = false; feel("sit", 1200); setTimeout(go, 1100); }
-      else go();
+    case "walk": // go for a stroll now in this style (even when roaming is off)
+      upThen(() => (kind === "notice" ? startWalk(null, true) : kind === "stretchwalk" ? startWalk(null, "stretch") : startWalk(arg)));
       break;
-    }
-    case "stroll": { // a stroll that way now (degrees: 0 right, 90 down, 180 left, 270 up)
-      stopWalk();
-      brainPaused = false;
-      lockedUntil = 0;
-      const go = () => startWalk(null, false, Number(arg));
-      if (sleeping || lying() || onBack()) { sleeping = false; feel("sit", 1200); setTimeout(go, 1100); }
-      else go();
+    case "stroll": // a stroll that way now (degrees: 0 right, 90 down, 180 left, 270 up)
+      upThen(() => startWalk(null, false, Number(arg)));
       break;
-    }
     case "chase": // chase something now (even when roaming is off), with this ending
-      stopWalk();
-      brainPaused = false;
-      lockedUntil = 0;
       cat.clearLetter();
-      if (sleeping || lying() || onBack()) { sleeping = false; feel("sit", 1200); setTimeout(() => startChase(arg), 1100); }
-      else startChase(arg);
+      upThen(() => startChase(arg));
       break;
     case "outing": // off the screen now, back with a letter (even when roaming is off)
-      stopWalk();
-      brainPaused = false;
-      lockedUntil = 0;
       cat.clearLetter();
-      if (sleeping || lying()) { sleeping = false; feel("sit", 1200); setTimeout(startOuting, 1100); }
-      else startOuting();
+      upThen(() => startOuting());
       break;
     case "letter": // jump to a moment of an outing or a letter (even when roaming is off)
       brainPaused = false;
@@ -1553,11 +1547,8 @@ async function introBounds() {
 }
 
 function introMoved() {
-  if (win) {
-    winInfo.x = Math.round(mover.x * winInfo.scale);
-    winInfo.y = Math.round(mover.y * winInfo.scale);
-  }
-  if (intro) intro.refresh();
+  moveCat(mover.x, mover.y);
+  if (intro) intro.refresh(); // (its perspective changes as it goes)
 }
 const introClamp = (p, x, y) => [clamp(x, p.b.min, p.b.max), clamp(y, p.b.minY, Math.max(p.b.minY, p.b.maxY))];
 
@@ -1583,8 +1574,7 @@ stage.addEventListener("pointermove", (e) => {
   document.documentElement.classList.add("dragging");
   if (!p.b) return; // (still asking where she is)
   [mover.x, mover.y] = introClamp(p, p.wx + e.screenX - p.sx, p.wy + e.screenY - p.sy);
-  mover.moveTo(mover.x, mover.y);
-  introMoved(); // (its perspective changes as it goes)
+  introMoved();
 });
 async function introRelease(e) {
   const p = introPress;
@@ -1597,7 +1587,6 @@ async function introRelease(e) {
   }
   if (p.b && p.b.maxY - mover.y < SNAP && mover.y < p.b.maxY) {
     mover.y = p.b.maxY; // settles onto the floor
-    mover.moveTo(mover.x, mover.y);
     introMoved();
   }
   await mover.idle();

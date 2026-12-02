@@ -10,8 +10,9 @@
 // at the near rim, so only her head shows (there is no peek pose of her own).
 //
 // API: const intro = GadseIntro.create({ stage, svg, cat, focus, menu, save, done })
-//   intro.tap(event)   a tap: the next step (main.js routes presses here)
-//   intro.refresh()    the box moved on the screen: redraw its perspective
+//   intro.tap(event, onCat)   a tap: the next step, or (on her) a pet (main.js routes presses here)
+//   intro.refresh()    she was moved or resized: she's placed in the box again
+//   intro.skipTo(n)    dev: straight to step n; intro.cleanup(): throw it away
 //   focus(): give the window the keyboard (for the name field)
 //   menu(): the right-click menu; save(name): she has a name, the intro counts
 //   as done; done(): she's out and on her own (the bubble still fades)
@@ -61,13 +62,12 @@
   // rather than a perfect one, its outline rounded off at every corner and
   // its corners a touch off true, with "this way up" arrows on its side and
   // a crooked strip of tape torn off at the ends.
-  // It has two flaps, front and back, hinged on the front and back edges of
-  // the top and each half the box deep, drawn at their own angle (degrees
-  // from standing straight up, outward; -90 = folded in flat, closed):
-  // opening, the tape tears and they flop open and bounce, and seen from
-  // either side they show the outside or the much lighter inside of the
-  // cardboard. Hanging down over the front, the front one casts a soft
-  // shadow onto it.
+  // It has four flaps, hinged on the edges of the top and each half the box
+  // deep, drawn at their own angle (degrees from standing straight up,
+  // outward; -90 = folded in flat, closed): opening, the tape tears and they
+  // flop open and bounce, and seen from either side they show the outside or
+  // the lighter inside of the cardboard. Hanging down over the side they're
+  // hinged on, the near ones cast a soft shadow onto it.
   // ---------------------------------------------------------------------------
   const SIZE = 140; // the cube's edge (stage px)
   // the box stands this far left of the spot she leaps out to (her own place
@@ -258,7 +258,6 @@
 
     // the parcel (drawn again only when its flaps move: it looks the same
     // wherever it's dragged)
-    const eye = EYE;
     let box = null, flaps = null;
     const base = S([BOXX, GROUND, ZB]);
     for (const l of [back, front]) l.style.transformOrigin = `${f1(base[0])}px ${f1(base[1])}px`;
@@ -267,11 +266,6 @@
       back.firstChild.innerHTML = box.back;
       front.firstChild.innerHTML = box.front;
     }
-    // (moved or resized: she's placed again)
-    function refresh() {
-      place();
-    }
-
     // The cat. In the box she's z px behind the screen (in the middle of it,
     // so she's seen a little smaller and toward the eye point, like the box);
     // out of it she's on the screen (z = 0). How high she is is said by where
@@ -299,12 +293,12 @@
     let dead = false; // (thrown away: whatever's still running stops)
     function place() {
       if (!box || dead) return;
-      const k = eye.f / (eye.f + z);
+      const k = EYE.f / (EYE.f + z);
       // the move t (her own px) that puts her point where it's seen at at:
       // seen, her point q is at E + (q + t - E)·k = q·k + o
       const own = by === "feet" ? FEET : eyesOwn();
-      const ty = (at - eye.y) / k + eye.y - own;
-      const ox = eye.x * (1 - k) + tx * k, oy = eye.y * (1 - k) + ty * k;
+      const ty = (at - EYE.y) / k + EYE.y - own;
+      const ox = EYE.x * (1 - k) + tx * k, oy = EYE.y * (1 - k) + ty * k;
       pose = { k, ox, oy };
       svg.style.transformOrigin = "0 0";
       // her shape: tilted by rot, then stretched along the line at along
@@ -506,8 +500,8 @@
       svg.style.zIndex = 3;
       // her path, in the room: from her feet in the box (x0, y0, z0) to her
       // spot (0, FEET, 0), thrown so its top is a little over the box
-      const x0 = tx, z0 = z, k0 = eye.f / (eye.f + z0);
-      const y0 = (at - eye.y) / k0 + eye.y, y1 = FEET;
+      const x0 = tx, z0 = z, k0 = EYE.f / (EYE.f + z0);
+      const y0 = (at - EYE.y) / k0 + EYE.y, y1 = FEET;
       const T = 0.7, h = TOP - 32;
       const up = Math.sqrt(y0 - h), down = Math.sqrt(y1 - h);
       const g = (2 * (up + down) ** 2) / (T * T), vy = -Math.sqrt(2 * g) * up;
@@ -544,8 +538,8 @@
       const stretchAt = (k) => 0.38 * bell(k, 0.07, 0.14) - 0.12 * bell(k, 0.48, 0.12) + 0.28 * bell(k, 0.82, 0.12);
       // where she's seen at k (her middle on the screen, and her feet)
       const seenAt = (k) => {
-        const t = k * T, u = fwd(k), zz = z0 * (1 - u), kk = eye.f / (eye.f + zz);
-        return [eye.x + (x0 * (1 - u) + 120 - eye.x) * kk, eye.y + (y0 + vy * t + (g * t * t) / 2 - eye.y) * kk];
+        const t = k * T, u = fwd(k), zz = z0 * (1 - u), kk = EYE.f / (EYE.f + zz);
+        return [EYE.x + (x0 * (1 - u) + 120 - EYE.x) * kk, EYE.y + (y0 + vy * t + (g * t * t) / 2 - EYE.y) * kk];
       };
       // she's stretched along the way she goes: straight up at first, at the
       // end the way she comes down; turning from one to the other smoothly
@@ -566,7 +560,7 @@
         if (hold > 0) {
           eyeNow = eyeOwn() || eyeNow;
           tx -= (eyeNow[0] - eye0[0]) * hold;
-          at -= (eyeNow[1] - eye0[1]) * hold * (eye.f / (eye.f + z));
+          at -= (eyeNow[1] - eye0[1]) * hold * (EYE.f / (EYE.f + z));
         }
         // out of the box once she's past its front
         if (inBox && z < ZB) inBox = false;
@@ -704,7 +698,8 @@
       if (n >= 7) tap();
     }
 
-    return { tap, refresh, get step() { return step; }, cleanup, skipTo };
+    // (refresh: moved or resized, she's placed again)
+    return { tap, refresh: place, get step() { return step; }, cleanup, skipTo };
   }
 
   window.GadseIntro = { create };

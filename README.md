@@ -4,12 +4,15 @@ A small chunky desktop cat for Windows and macOS.
 
 - **Click** the cat to pet it, **drag** it to move it around.
 - It blinks, wanders around and falls asleep when ignored.
+- The first time it's started it arrives in a parcel: tap it open and give the cat a name.
 - **Right-click** the cat for settings:
   - **Always on top**: on = above all windows, off = stays on the desktop behind your windows
   - **Mode**:
     - **Stay put**: she stays where you put her
     - **Roam freely** (default): now and then she gets up and strolls a bit somewhere on her screen, in any direction
     - **Follow the mouse**: she follows your mouse around her screen
+  - **Bring letters**: now and then she goes off and comes back with a little letter for you (on by default)
+  - **Size**: Big, Medium (default), Small or Tiny
   - **Start with computer**: autostart on login (on by default)
   - **Quit gadse**
 - Lost the cat? Start the app again and it walks back to the bottom-right corner.

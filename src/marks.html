@@ -36,15 +36,20 @@
         // hearts and bubbles still in the air float on from where they were
         floats = GadseRig.floaters(stage.firstElementChild, payload.filter);
         floats.adopt(payload.floaters || [], now());
+        if (!ticking) tick();
         await win.setAlwaysOnTop(payload.onTop);
         await win.setPosition(new T.dpi.PhysicalPosition(payload.x, payload.y));
         const ms = Math.max(2800, floats.left(now()) * 1000 + 100);
         clearTimer = setTimeout(() => { stage.innerHTML = ""; floats = null; }, ms);
       });
-      (function tick() {
-        if (floats) floats.update(now());
+      // (only while there's something here: an empty window draws nothing)
+      let ticking = false;
+      function tick() {
+        ticking = !!floats;
+        if (!ticking) return;
+        floats.update(now());
         requestAnimationFrame(tick);
-      })();
+      }
     </script>
   </body>
 </html>

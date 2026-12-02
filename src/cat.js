@@ -19,7 +19,8 @@
 //   cat.smack() (asleep: smacks her lips; false if she's awake)
 //   cat.setLetter(bool, instant?), cat.dropLetter(), cat.pickUpLetter()   (a letter in her mouth / on the floor)
 //   cat.openLetter(text, room?), cat.placeLetter(room), cat.closeLetter(), cat.letterAt, cat.letterPart(el)   (the note above her)
-//   cat.blink(), cat.twitchEar(), cat.bump(), cat.heart(side), cat.dream(n), cat.setFangs(bool)
+//   cat.blink(), cat.twitchEar(), cat.bump(), cat.skid(), cat.heart(side), cat.dream(n), cat.setFangs(bool)
+//   cat.takeMarks()   (hands over the scratch marks, hearts and bubbles that stay behind on the screen)
 (function () {
   const DEG = Math.PI / 180;
   let uid = 0;
@@ -120,25 +121,26 @@
     "sleep-flat": { pose: "loaf", closed: 1, earR: 10, breathe: 2.4, breatheSpeed: 0.45, drift: 0.1, tailAmp: 0.4, tailSpeed: 0.2, tailFlat: 1, blinkEvery: 999, saccade: 0 },
   };
 
-
   // parameters that should change quickly (rate per second; default 3.2)
   const FAST = { happy: 16, closed: 9, spark: 14, eye: 7, lid: 6, purr: 10, scratch: 6, paw: 6, run: 9, haunch: 2.2, stretch: 1.3, leap: 12 };
 
   // ---------------------------------------------------------------------------
   // Pose geometry
   // ---------------------------------------------------------------------------
-  // the sitting head, for the poses that show it smaller (headScale)
+  // the sitting head; the other poses with it show it smaller (headScale)
   const HEAD = {
     skull: "M-60 6 C -62 -24, -38 -42, -2 -42 C 34 -43, 60 -24, 58 4 C 57 30, 34 42, 0 42 C -34 42, -58 32, -60 6 Z",
     ears: [
+      // each ear has a root reaching deep into the skull, so turning it never
+      // opens a gap; earRange clamps how far it may turn
       { d: "M-55 -16 C -55 -40, -52 -58, -44 -77 C -35 -63, -27 -50, -19 -38 L -24 -8 L -50 -2 Z", pivot: [-40, -28] },
       { d: "M54 -17 C 55 -41, 51 -57, 42 -75 C 34 -61, 26 -49, 18 -39 L 23 -8 L 50 -2 Z", pivot: [38, -29] },
     ],
     earRange: [-22, 42],
     eyes: [{ x: -36, y: 4, r: 19.5 }, { x: 38, y: 2, r: 21 }],
     ticks: [[-66, 20], [68, 17]],
-    fangs: [1, 27, 1, 11],
-    letter: [1, 30, 1.15],
+    fangs: [1, 27, 1, 11], // x, y, scale, half the gap between the fangs
+    letter: [1, 30, 1.15], // where she holds a letter in her mouth (its top edge), and its size
   };
 
   const POSES = {
@@ -149,18 +151,7 @@
       neck: [0, 130],
       headCenter: [0, -36],
       scruff: [0, 54],
-      skull: "M-60 6 C -62 -24, -38 -42, -2 -42 C 34 -43, 60 -24, 58 4 C 57 30, 34 42, 0 42 C -34 42, -58 32, -60 6 Z",
-      ears: [
-        // each ear has a root reaching deep into the skull, so turning it never
-        // opens a gap; earRange clamps how far it may turn
-        { d: "M-55 -16 C -55 -40, -52 -58, -44 -77 C -35 -63, -27 -50, -19 -38 L -24 -8 L -50 -2 Z", pivot: [-40, -28] },
-        { d: "M54 -17 C 55 -41, 51 -57, 42 -75 C 34 -61, 26 -49, 18 -39 L 23 -8 L 50 -2 Z", pivot: [38, -29] },
-      ],
-      earRange: [-22, 42],
-      eyes: [{ x: -36, y: 4, r: 19.5 }, { x: 38, y: 2, r: 21 }],
-      ticks: [[-66, 20], [68, 17]],
-      fangs: [1, 27, 1, 11], // x, y, scale, half the gap between the fangs
-      letter: [1, 30, 1.15], // where she holds a letter in her mouth (its top edge), and its size
+      ...HEAD,
       // yawning: where the mouth opens (top middle), how wide and deep it gets
       // at most, how far it moves up into the face while open, how far the
       // eyes move up, and how far the head lifts (px). With the head tipped
@@ -191,7 +182,6 @@
       feet: { x: [-15, 15], hip: 216, len: 26, width: [17, 13] },
       hearts: [120, 26],
       tiltScale: 1, depth: 1,
-      shadow: [120, 48],
     },
     // Two soft blobs: a big body dome and a smaller head blob in front of it,
     // lower and overlapping. One ear on the head, the tail rising from the dome.
@@ -242,7 +232,6 @@
       // back and head (x range, y range); they're drawn on top of her
       dream: [[40, 205], [140, 190]],
       tiltScale: 0.25, depth: 0.35,
-      shadow: [120, 100],
     },
     // Side view, facing right: one soft, organic shape. The body has no outline
     // of its own: every frame it's drawn from where the tail and legs are (see
@@ -258,16 +247,7 @@
       headScale: 0.9,
       headCenter: [0, 0],
       scruff: [150, 99],
-      skull: "M-60 6 C -62 -24, -38 -42, -2 -42 C 34 -43, 60 -24, 58 4 C 57 30, 34 42, 0 42 C -34 42, -58 32, -60 6 Z",
-      ears: [
-        { d: "M-55 -16 C -55 -40, -52 -58, -44 -77 C -35 -63, -27 -50, -19 -38 L -24 -8 L -50 -2 Z", pivot: [-40, -28] },
-        { d: "M54 -17 C 55 -41, 51 -57, 42 -75 C 34 -61, 26 -49, 18 -39 L 23 -8 L 50 -2 Z", pivot: [38, -29] },
-      ],
-      earRange: [-22, 42],
-      eyes: [{ x: -36, y: 4, r: 19.5 }, { x: 38, y: 2, r: 21 }],
-      ticks: [[-66, 20], [68, 17]],
-      fangs: [1, 27, 1, 11],
-      letter: [1, 30, 1.15],
+      ...HEAD,
       // the few soft points the outline passes between legs and tail
       torso: { rump: [42, 170], chest: [190, 168], nape: [146, 126], back: [98, 131], belly: 195 },
       // turning around, seen from the front (see turning): how thick she is at
@@ -294,7 +274,6 @@
       tail: { base: [57, 144], angle: 192, curl: 3, curl2: 11, n: 10, len: 8.4, widths: [9, 15, 17] },
       hearts: [150, 87],
       tiltScale: 0.6, depth: 1,
-      shadow: [120, 80],
     },
     // Focused on something, about to run off: a tall round back with the rear
     // up, the front pressed down, the face low over the front paws.
@@ -338,7 +317,6 @@
       },
       hearts: [160, 120],
       tiltScale: 0.5, depth: 1,
-      shadow: [120, 80],
     },
     // Standing half turned to us, in her walking proportions: the same big head
     // and stubby legs, a round arched back, everything narrowing a little down
@@ -365,7 +343,6 @@
       tail: { base: [64, 130], angle: 262, curl: 0.5, curl2: -7, n: 10, len: 8.8, widths: [9, 15, 17] },
       hearts: [150, 70],
       tiltScale: 0.8, depth: 1,
-      shadow: [120, 60],
     },
     // Lying on her back, playing: her big head on its side (eyes one above the
     // other), a round belly, stubby legs in the air, both front paws
@@ -395,7 +372,6 @@
       tail: { base: [72, 217], angle: 179, curl: 0, curl2: 18, n: 11, len: 9, widths: [13, 18, 21], lies: true },
       hearts: [150, 140],
       tiltScale: 1, depth: 0.2,
-      shadow: [120, 100],
     },
   };
 
@@ -630,10 +606,9 @@
   // ---------------------------------------------------------------------------
   // Pose transitions. Lying down: she sinks into herself and pours out into the
   // puddle. Getting up: the puddle gathers itself and she pops up. Both
-  // silhouettes are drawn through a the sitting cat into a puddle, getting
-  // up gathers the puddle back into a cat. Both silhouettes are drawn through a
-  // goo filter (blur + alpha threshold) at the same time, so they merge into one
-  // soft blob instead of cross-fading. p = progress 0..1.
+  // silhouettes are drawn through a goo filter (blur + alpha threshold) at the
+  // same time, so they merge into one soft blob instead of cross-fading.
+  // p = progress 0..1.
   // ---------------------------------------------------------------------------
   function transDur(from, to, fast) {
     if (fast) return 0.35;
@@ -698,9 +673,6 @@
       <filter id="goo${id}" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB" x="-220" y="-110" width="680" height="570">
         <feGaussianBlur class="goo-blur" in="SourceGraphic" stdDeviation="0" />
         <feColorMatrix class="goo-alpha" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0" />
-      </filter>
-      <filter id="soft${id}" x="-30%" y="-300%" width="160%" height="700%">
-        <feGaussianBlur stdDeviation="3.5" />
       </filter>`;
     return defs;
   }
@@ -819,7 +791,6 @@
 
     return { P, root, dangle, tail, tailTip, body, front, trunk, nape, skull, morph, shape: 0, side: 0, neck, legs, limbs, feet, arms, head, earGroup, ears, face, eyes, ticks, tickEls: [...ticks.children], fangs, letter, mouth };
   }
-
 
   // ---------------------------------------------------------------------------
   // Floaters: hearts when she's petted and dream bubbles while she sleeps.
@@ -1033,7 +1004,7 @@
       return "M" + pts.map((q) => `${f2(q[0])} ${f2(q[1])}`).join(" L") + " Z";
     }
     // a little blossom in the corner of the note, a different one each time
-    const BLOOM = { pink: "#f0a3b1", rose: "#e98fa3", blue: "#9cc3e3", lilac: "#c6abe3", butter: "#f5d77e", sun: "#f2c14e", };
+    const BLOOM = { pink: "#f0a3b1", rose: "#e98fa3", blue: "#9cc3e3", lilac: "#c6abe3", butter: "#f5d77e", sun: "#f2c14e" };
     function blossom(parent) {
       const g = el("g", { class: "note-blossom" }, parent);
       const C = BLOOM;
@@ -1149,8 +1120,7 @@
       while (marks.childElementCount > 5) marks.firstChild.remove();
       const g = el("g", { class: "mark" }, marks);
       const lines = [-1, 0, 1].map(() => el("path", {}, g));
-      const m = { g, lines, pts: [[x, y]], spread: rand(3.2, 4.2) };
-      return m;
+      return { g, lines, pts: [[x, y]], spread: rand(3.2, 4.2) };
     }
     // adds the paw's new position to the mark (absolute coordinates: once
     // drawn, a mark never moves with the paw again)
@@ -1262,7 +1232,7 @@
     // face as the eyes move up out of its way, and holds there a moment; then
     // it closes fairly quickly and the head settles. Once the mouth is shut the
     // eyes open again, straight back to how they were (no half-open lids).
-    function yawnFrame(dt) {
+    function yawnFrame() {
       for (const k in Y) Y[k] = 0;
       if (!yawn) return;
       const p = frozen.yawn != null ? frozen.yawn : (t - yawn.t0) / yawn.dur;
@@ -1531,7 +1501,7 @@
       const coming = Math.max(0, Math.sin(yaw(sp.face.x)) - Math.sin(yaw(to)));
       walkPhase += dt * 13 * coming * (1 - clamp(gaitPace / 25, 0, 1));
 
-      yawnFrame(dt);
+      yawnFrame();
       smackFrame();
       scratchFrame(dt);
       playFrame(dt);
@@ -2364,7 +2334,7 @@
         const far = Math.sign(turn) === E.side ? Math.abs(turn) : 0; // eye on the side we turn towards
         const near = Math.sign(turn) === -E.side ? Math.abs(turn) : 0;
         const sx0 = size * cur.eye * (1 - 0.3 * far + 0.07 * near);
-        const sy = size * cur.eye * (1 - 0.06 * far + 0.04 * near) * (P.eyeAspect || 1) * (1 - 0.14 * pk);
+        const sy = size * cur.eye * (1 - 0.06 * far + 0.04 * near) * (1 - 0.14 * pk);
         let ex = lerp(E.x, -O.x, other) + E.side * cur.eyeGap + lookX + turn * 9 + E.side * far * 3;
         const ey = lerp(E.y, O.y, other) + cur.eyeY + lookY + squeezeY + low - 0.12 * gone;
         let sx = sx0, hid = 1;
@@ -2550,7 +2520,6 @@
         letterOn = !!on;
         if (instant) letter = letterOn ? 1 : 0;
       },
-      get letter() { return letterOn; },
       // she puts the letter down: it drops out of her mouth onto the floor in
       // front of her and lies there (until openLetter or pickUpLetter)
       dropLetter() {
@@ -2622,7 +2591,6 @@
         }
       },
       setPace(pxPerSec) { pace = Math.max(0, pxPerSec); },
-      get fangs() { return fangsOn; },
       // design sheet: hold a transition at one moment
       freeze({ trans: tr, yawn: yp, smack: sm, side = 1 } = {}) {
         if (sm != null) {
@@ -2702,7 +2670,6 @@
         smack = { t0: t, chews, end: at };
         return true;
       },
-      get yawning() { return !!yawn; },
       twitchEar() { earTwitch = 1; },
       // pulling up short: a puff of dust and a wobble
       skid(strength = 0.4) { puffDust(strength); sp.jiggle.v += 0.7 * strength; },
@@ -2731,10 +2698,6 @@
           });
           delay += rand(0.7, 1.3);
         }
-      },
-      anchor() {
-        const P = POSES[pose];
-        return { x: P.hearts[0], y: P.hearts[1] + 16 };
       },
       STATES,
     };

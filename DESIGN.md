@@ -6,7 +6,7 @@ A small, chunky **black cat** drawn as a soft silhouette.
 
 - **Body:** one fuzzy black shape (#141414) with no inner lines. The edge is slightly rough, like felt or fur.
 - **Sticker rim:** a thin cream outline (#fffaf2) around the whole cat. It keeps the cat readable on dark wallpapers and gives it a cozy sticker look.
-- **Face:** cream **ring eyes** carry nearly all the expression. There are two short cream whisker strokes on each side. There's no mouth (except when she yawns). Optional tiny white vampire fangs can be switched on in the dev panel (idea stage).
+- **Face:** cream **ring eyes** carry nearly all the expression. There are two short cream whisker strokes on each side. There's no mouth (except when she yawns, or smacks her lips in her sleep). Now and then she's a little vampire for a while: two tiny white fangs below her face, for half an hour to an hour and a half, then hours without (the dev panel can switch them on and off).
 - **Accents:** small white hearts when petted, no outline, chalky like her face lines (the same line boil, each one a little lopsided); they pop in with a little overshoot, float up with a gentle sway and tilt, slow down, then shrink a little and fade, and soft blue "thinking" dots when dreamy. No blush, no brow marks.
 - **Motion:** slow and soft. She breathes all the time, and her tail sways gently. When she changes pose there's a little squash, never a hard cut.
 
@@ -46,7 +46,7 @@ Everything she can look like is one list of states (`STATES` in `src/cat.js`). E
 - **Focused:** `focus` (crouched and staring, perfectly still but for the tip of her tail; her feet never move. Before she's off she slowly sinks lower, barely shifting her weight, the head dead still). Petted while focused, she forgets about it, lies down and stays there, content.
 - **Standing:** `stand`, when something catches her attention: on any stroll (about one in four; afterwards she usually walks on), or at the end of a run or a chase. Petted while standing, she lies down and stays there, content.
 - **On her back:** `back-play` and `back-petted`. She goes from one thing to the next: lazing with her paws waving a little, batting at something above her with uneven swipes (her eyes on it), hugging it and kicking with her hind feet, wriggling from side to side, a long stretch with her eyes shut, or holding quite still and looking at you. Every leg moves like a spring, so one thing flows into the next.
-- **Lying** (made for the flat pose: the ear lies flat to the side and only perks up when she's alert, the eyes barely change size): `lie`, `lie-content`, `lie-watch`, `lie-tired`, `lie-petted`, `lie-startled`, `sleep`.
+- **Lying** (made for the flat pose: the ear lies flat to the side and only perks up when she's alert, the eyes barely change size): `lie`, `lie-content`, `lie-watch`, `lie-tired`, `lie-petted`, `lie-startled`, `sleep`, `sleep-flat`.
 - Ears always stay on the head: their roots reach deep into it and their turning is limited per pose.
 
 ## Moods (simple)
