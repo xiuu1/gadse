@@ -23,6 +23,7 @@ let stateUntil = 0; // current state lasts until…
 let lockedUntil = 0; // an interaction owns the cat until…
 let wakeGraceUntil = 0; // don't get sleepy right after waking up
 let lastState = "sit";
+let curious = false; // standing there, something on a stroll caught her eye
 const lying = () => cat.pose === "loaf";
 const onBack = () => cat.pose === "back";
 
@@ -33,6 +34,7 @@ function feel(name, ms, overrides) {
   if (name === "back-play" && cat.pose === "sit") cat.setFacing(Math.random() < 0.5 ? -1 : 1);
   else if (name === "back-play" && lying()) cat.setFacing(1);
   cat.setState(name, overrides);
+  if (name !== "stand") curious = false;
   lastState = name;
   stateUntil = Date.now() + ms;
 }
@@ -54,11 +56,14 @@ function chooseState() {
         "lie-content": affection > 0.5 ? 2 : 0.6,
         "lie-watch": energy > 0.5 ? 1.5 : 0.4,
         "lie-tired": energy < 0.5 ? 2.5 : 0.2,
-        // rolls over and plays
-        "back-play": energy > 0.35 ? 0.4 + 0.4 * affection : 0,
+        // rolls over and plays (not when she's tired)
+        "back-play": energy > 0.45 ? 0.4 + 0.4 * affection : 0,
       }
     : {
         sit: 3,
+        // lies down for a while just to relax, the more content the likelier
+        lie: 0.4,
+        "lie-content": affection > 0.5 ? 0.5 : 0,
         "sit-stare": 1.6,
         "sit-playful": energy > 0.55 ? 1 + affection * 2 : 0,
         "sit-tired": energy < 0.5 ? 3 : 0.2,
@@ -80,7 +85,9 @@ function chooseState() {
 
 function brainTick() {
   const now = Date.now();
-  mood.energy = clamp01(mood.energy + (sleeping ? 1 / 150 : walk ? -1 / 200 : -1 / 480));
+  // awake, full to empty in about 25 min (walking tires her faster); a nap
+  // takes her from tired to full in about 7 min.
+  mood.energy = clamp01(mood.energy + (sleeping ? 1 / 600 : walk ? -1 / 600 : -1 / 1500));
   mood.affection = clamp01(mood.affection - 1 / 1200);
 
   if (!brainPaused) fangTick();
@@ -101,6 +108,24 @@ function brainTick() {
   // no strolls. She looks down at it on the floor now and then, and up at
   // the note while you read.
   const at = cat.letterAt;
+  if (at !== letterSeen) {
+    letterSeen = at;
+    letterSince = now;
+  }
+  // …but not forever: nobody comes and she drops it herself; left lying
+  // unread, she takes it back and tucks it away. Tired, she waits less.
+  const giveUp = now - letterSince > (mood.energy < 0.28 ? 45_000 : at === "mouth" ? LETTER_HOLD : LETTER_WAIT);
+  if (at === "mouth" && giveUp) {
+    cat.dropLetter();
+    return feel("sit", rand(4000, 7000), { drift: 0.3, lookY: 4, saccade: 0.3 });
+  }
+  if (at === "floor" && giveUp) {
+    cat.pickUpLetter();
+    cat.setLetter(false); // (it eases away out of her mouth)
+    // nobody read it: she won't go for another one for a good while
+    lastOuting = Math.max(lastOuting, now + 40 * 60_000);
+    return feel("sit", rand(3000, 6000));
+  }
   if (at) {
     const look = at === "floor" && Math.random() < 0.5 ? { lookY: 4, saccade: 0.3 } : at === "open" ? { lookY: noteSide === "below" ? 5 : -4, saccade: 0.2 } : {};
     return feel("sit", rand(4000, 8000), { drift: 0.3, ...look });
@@ -121,8 +146,11 @@ function brainTick() {
   const sleepy = now > wakeGraceUntil;
   if (lying() && mood.energy < 0.28 && sleepy) return fallAsleep();
   if (!lying() && mood.energy < 0.42 && sleepy && Math.random() < 0.5) return feel("lie-tired", rand(6000, 10000));
-  // getting up from lying, now and then with a big stretch first
-  if (lying() && mood.energy > 0.65 && Math.random() < 0.3) return Math.random() < 0.35 ? stretch() : feel("sit", rand(3000, 6000));
+  // getting up from lying (not while she's tired), the livelier the sooner,
+  // now and then with a big stretch first
+  if (lying() && mood.energy >= 0.42 && Math.random() < (mood.energy > 0.65 ? 0.45 : 0.3)) return Math.random() < 0.35 ? stretch() : feel("sit", rand(3000, 6000));
+  // lying there watching something, she may get up and go after it
+  if (lying() && cat.state === "lie-watch" && roamAllowed && !following && mood.energy > 0.55 && Math.random() < 0.3) return upAndChase();
   const roam = !lying() && roamAllowed && !following; // (following: the preview can do both)
   // rarely she goes off for a while and comes back with a letter
   if (roam && lettersAllowed && mood.energy > 0.5 && now - lastOuting > OUTING_GAP && Math.random() < 0.05) {
@@ -130,11 +158,15 @@ function brainTick() {
     return;
   }
   // feeling lively, she sometimes spots something and chases after it, or
-  // just dashes about because she feels like it
+  // just dashes about because she feels like it. Playful, she's much
+  // readier to; stopped on a stroll because something caught her eye, she
+  // may well go after it.
   if (roam && mood.energy > 0.55) {
+    const keen = cat.state === "sit-playful" ? 2.5 : 1;
+    const spotted = curious && cat.pose === "stand" ? 0.25 : 0;
     const r = Math.random();
-    if (r < 0.03 + 0.05 * mood.energy) return void startChase();
-    if (r < 0.06 + 0.12 * mood.energy) return void startRun();
+    if (r < spotted + keen * (0.03 + 0.05 * mood.energy)) return void startChase();
+    if (r < spotted + keen * (0.06 + 0.12 * mood.energy)) return void startRun();
   }
   // with energy to spare she sometimes goes for a little stroll
   if (roam && mood.energy > 0.45 && Math.random() < 0.12 + 0.2 * mood.energy) return startWalk();
@@ -313,6 +345,7 @@ async function startWalk(style, notice, heading) {
         } else {
           strollOn = Math.random() < 0.65 ? { toX, toY, kind } : null;
           takeNotice();
+          curious = true;
         }
       }, false, y + uy * part);
     } else beginWalk(x, y, toX, kind, null, false, toY);
@@ -624,6 +657,16 @@ async function startRun() {
   }
 }
 
+// lying, she spotted something: she sits up, then crouches to chase it
+function upAndChase() {
+  feel("sit", 1200);
+  lockedUntil = Date.now() + 1100;
+  setTimeout(() => {
+    if (cat.state !== "sit" || held || sleeping || brainPaused || intro || walk || chase || outing) return;
+    startChase();
+  }, 1100);
+}
+
 function arrive(end) {
   endChase();
   if (end === "back") feel("back-play", rand(8000, 16000));
@@ -641,6 +684,9 @@ function arrive(end) {
 let outing = null; // { phase: "out" | "away" | "back", dir, b, y, timer }
 let lastOuting = Date.now();
 const OUTING_GAP = 20 * 60_000; // at least this long between two outings
+// how long an unread letter waits in her mouth, then on the floor
+const LETTER_HOLD = 2 * 60_000, LETTER_WAIT = 5 * 60_000;
+let letterSeen = null, letterSince = 0; // where the letter is, since when
 
 // the window x where she's just out of sight past the left (-1) or right (1)
 // edge (her box plus a little for whiskers and tail)
@@ -960,10 +1006,13 @@ function wakeUp(startled) {
     feel("lie-tired", 3800);
     lockedUntil = Date.now() + 3800;
     setTimeout(() => tryYawn(), 500);
-    // … and often a big stretch on the way
-    const stretches = Math.random() < 0.6;
+    // … and often a big stretch on the way; sometimes she just stays lying
+    // a while longer, content
+    const r = Math.random();
     setTimeout(() => {
-      if (stretches && !held && !sleeping && lying()) stretch();
+      if (held || sleeping || !lying()) return;
+      if (r < 0.45) stretch();
+      else if (r < 0.7) feel("lie-content", rand(6000, 12000));
       else feel("sit", 4000);
     }, 3800);
   }
