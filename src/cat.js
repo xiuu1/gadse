@@ -24,10 +24,17 @@
 (function () {
   const DEG = Math.PI / 180;
   let uid = 0;
-  // How often she's drawn. Drawing her is nearly all the app costs (the
-  // filters, at the screen's full resolution), so she isn't drawn on every
-  // frame the screen has: half of them (on a 60 Hz screen) halve the cost.
-  const FPS = 30;
+  // How often she's drawn (times a second). Drawing her is nearly all the app
+  // costs, and it costs the same every time, however little has changed. So
+  // she isn't drawn on every frame the screen has, and less often still while
+  // she's just sitting or lying there, and while she's asleep (see fpsNow).
+  const FPS = 30, FPS_CALM = 20, FPS_ASLEEP = 15;
+  // the states she's still in: only there is she ever drawn less often
+  const STILL = {
+    sit: FPS_CALM, "sit-stare": FPS_CALM, "sit-tired": FPS_CALM, "sit-sad": FPS_CALM, stand: FPS_CALM,
+    lie: FPS_CALM, "lie-content": FPS_CALM, "lie-tired": FPS_CALM,
+    sleep: FPS_ASLEEP, "sleep-flat": FPS_ASLEEP,
+  };
 
   // ---------------------------------------------------------------------------
   // States: a pose plus overrides on top of BASE. Values ease smoothly.
@@ -874,6 +881,8 @@
           (f.kind === "heart" ? heart : bubble)(f, age, p);
         }
       },
+      // is a heart in the air? (bubbles are slow: they don't count)
+      hearts() { return items.some((f) => f.kind === "heart"); },
       // hand them all over (age instead of t0) and forget them here
       take(t) {
         const out = items.map(({ el: e, t0, ...f }) => { e.remove(); return { ...f, age: t - t0 }; });
@@ -1224,9 +1233,11 @@
     // smack = { t0, chews: [{ at, dur, big }], end } while it plays
     let smack = null, chew = 0; // chew: how open the mouth is this frame (0..1)
 
+    let stateT = 0; // when she last changed state
     function setTargets(name, overrides) {
       const { pose: _p, ...params } = STATES[name];
       Object.assign(target, BASE, params, overrides);
+      stateT = t;
     }
     setTargets(stateName, {});
     Object.assign(cur, target);
@@ -1478,13 +1489,61 @@
     // longer steps the more she's galloping
     const strideNow = () => lerp(POSES.walk.stride, POSES.walk.runStride, clamp(cur.run, 0, 1));
 
+    // line boil: the grain is re-seeded a few times per second. (On one of
+    // her frames, not on a timer of its own: that would have her drawn again
+    // in between, just for this.)
+    const boilNodes = svg.querySelectorAll("feTurbulence.boil");
+    let boilFrame = 0, boilAt = 0;
+    function boil(now) {
+      if (now - boilAt < 140) return;
+      boilAt = now;
+      boilFrame = (boilFrame + 1) % 3;
+      boilNodes.forEach((n, i) => n.setAttribute("seed", String(1 + boilFrame + i * 3)));
+    }
+
+    // How often to draw her right now: less often only in a state she's still
+    // in, once she has settled into it and nothing quick is going on (a
+    // blink, a twitching ear, a yawn, a heart, a spring still swinging...).
+    // Asked on every frame of the screen, so the moment something happens
+    // she's back to the full rate.
+    const SPRINGS = Object.entries(sp).map(([k, s]) => [s, /swing|flop|off/i.test(k) ? 0.5 : 0.01]); // (degrees and px, or a share of her size)
+    function fpsNow() {
+      const still = STILL[stateName];
+      if (!still || held || fall.on || trans || yawn || smack || blinkT >= 0 || earTwitch > 0.02 || t - stateT < 1.2) return FPS;
+      if (dust.length || floats.hearts() || (floorLetter && !floorLetter.landed)) return FPS;
+      if (note && (note.tc != null || note.next || t - note.t0 < 1 || Math.abs(note.x.v) + Math.abs(note.y.v) > 0.5)) return FPS;
+      if (Math.abs((fangsOn ? 1 : 0) - fangs) > 0.01 || Math.abs((letterOn ? 1 : 0) - letter) > 0.01) return FPS;
+      for (const [s, eps] of SPRINGS) if (Math.abs(s.v) > eps) return FPS;
+      return still;
+    }
+
+    // Asks for her next frame. At the full rate that's every frame of the
+    // screen (she skips every other one). Drawn less often, she waits most of
+    // the time out on a timer first: asking the screen for a frame costs
+    // something too, even one that's skipped. (Not at the full rate: a timer
+    // that's a little late would cost her a frame there, and it'd show.)
+    let waiting = 0;
+    function next() {
+      const fps = fpsNow();
+      const ahead = fps < FPS ? last + 1000 / fps - performance.now() - 14 : 0;
+      if (ahead > 8) waiting = setTimeout(() => { waiting = 0; requestAnimationFrame(frame); }, ahead);
+      else requestAnimationFrame(frame);
+    }
+    // something's happening (see the api below): no more waiting
+    function wake() {
+      if (!waiting) return;
+      clearTimeout(waiting);
+      waiting = 0;
+      requestAnimationFrame(frame);
+    }
+
     // ---- per-frame ----
     function frame(now) {
-      // (not every frame the screen has: see FPS)
-      if (now - last < 1000 / FPS - 4) return void requestAnimationFrame(frame);
-      const dt = Math.min(0.05, (now - last) / 1000);
+      if (now - last < 1000 / fpsNow() - 4) return void next();
+      const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       t += dt;
+      boil(now);
 
       for (const k in target) {
         const rate = FAST[k] || 3.2;
@@ -1629,7 +1688,7 @@
       updateDust();
       updateFloorLetter(dt);
       updateNote(dt);
-      requestAnimationFrame(frame);
+      next();
     }
 
     // Lying down, her eyes, whiskers and fangs don't fade with the rest of the
@@ -2432,14 +2491,6 @@
       }
     }
 
-    // line boil: re-seed the grain a few times per second
-    const boilNodes = svg.querySelectorAll("feTurbulence.boil");
-    let boilFrame = 0;
-    setInterval(() => {
-      boilFrame = (boilFrame + 1) % 3;
-      boilNodes.forEach((n, i) => n.setAttribute("seed", String(1 + boilFrame + i * 3)));
-    }, 160);
-
     requestAnimationFrame(frame);
 
     const api = {
@@ -2707,6 +2758,10 @@
       },
       STATES,
     };
+    // whatever she's told, she's drawn again at once (see next)
+    for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(api))) {
+      if (typeof d.value === "function") api[k] = (...args) => { wake(); return d.value(...args); };
+    }
     return api;
   }
 

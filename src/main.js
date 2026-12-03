@@ -1138,6 +1138,7 @@ if (win) {
   stage.style.top = `${PAD}px`;
 }
 
+const MOVE_MS = 1000 / 30; // her window moves at most this often (ms)
 const mover = win
   ? {
       x: 0, y: 0, // window position (logical px)
@@ -1147,9 +1148,12 @@ const mover = win
         const p = await win.outerPosition();
         this.x = p.x / s;
         this.y = p.y / s;
+        this.at = null; // (it may have been put somewhere else meanwhile)
       },
-      // position updates are coalesced: never more than one in flight
-      pending: null, busy: false,
+      // Moving a window is the dearest thing she does, so position updates are
+      // coalesced: never more than one in flight, no more often than she's
+      // drawn (MOVE_MS), and none that wouldn't move her a whole screen pixel.
+      pending: null, busy: false, sent: 0, at: null,
       moveTo(x, y) {
         this.pending = [x, y];
         if (!this.busy) this.flush();
@@ -1157,8 +1161,14 @@ const mover = win
       async flush() {
         this.busy = true;
         while (this.pending) {
+          const wait = this.sent + MOVE_MS - performance.now();
+          if (wait > 2) await new Promise((r) => setTimeout(r, wait));
           const [x, y] = this.pending;
           this.pending = null;
+          const at = `${Math.round(x * winInfo.scale)},${Math.round(y * winInfo.scale)}`;
+          if (at === this.at) continue;
+          this.at = at;
+          this.sent = performance.now();
           await win.setPosition(new TAURI.dpi.LogicalPosition(x, y));
         }
         this.busy = false;
@@ -1189,18 +1199,14 @@ function moveCat(x, y) {
 
 // ---------------------------------------------------------------------------
 // Click-through: the big transparent window must not block clicks on whatever
-// is underneath. ~30 times a second we check whether the cursor is over the cat
-// herself; only then does the window accept the mouse. While the cursor is
-// nowhere near her window we look less often: it has all of PAD to cross
-// before it gets to her, so nothing is missed (and every look is a round trip
-// to the Rust side).
+// is underneath. Only while the cursor is over the cat herself does the window
+// accept the mouse. The Rust side watches the cursor (watch_cursor in main.rs)
+// and tells us where it is whenever that could matter.
 // ---------------------------------------------------------------------------
-const HOVER_MS = 33, HOVER_FAR_MS = 120;
-const HOVER_NEAR = 150; // logical px around her window that still count as near
-let cursorNear = true;
 const winInfo = { x: 0, y: 0, scale: 1 };
 async function refreshWindowInfo() {
   if (!win) return;
+  await mover.idle(); // (her last move may still be on its way)
   winInfo.scale = await win.scaleFactor();
   const p = await win.outerPosition();
   winInfo.x = p.x;
@@ -1220,28 +1226,14 @@ function overCat(x, y) {
   return !!(el && el.closest && el.closest(".cat .rig, .cat .floor-letter, .cat .note, .intro-hit"));
 }
 
-async function hoverLoop() {
-  for (;;) {
-    // (walking after the pointer she needs to know where it is all the time)
-    const near = cursorNear || (walk && walk.follow);
-    await new Promise((r) => setTimeout(r, near ? HOVER_MS : HOVER_FAR_MS));
-    if (drag || press || introPress) {
-      setIgnore(false);
-      continue;
-    }
-    try {
-      const c = await TAURI.window.cursorPosition();
-      cursor.x = c.x;
-      cursor.y = c.y;
-      const x = (c.x - winInfo.x) / winInfo.scale;
-      const y = (c.y - winInfo.y) / winInfo.scale;
-      cursorNear = x > -HOVER_NEAR && y > -HOVER_NEAR && x < window.innerWidth + HOVER_NEAR && y < window.innerHeight + HOVER_NEAR;
-      setIgnore(!overCat(x, y));
-    } catch {
-      cursorNear = true;
-      setIgnore(false);
-    }
-  }
+function watchCursor() {
+  setIgnore(true); // (until we hear where it is)
+  TAURI.event.listen("cursor", ({ payload: [x, y] }) => {
+    cursor.x = x;
+    cursor.y = y;
+    if (drag || press || introPress) return setIgnore(false);
+    setIgnore(!overCat((x - winInfo.x) / winInfo.scale, (y - winInfo.y) / winInfo.scale));
+  });
 }
 
 // velocity from pointer movement — smoothed, decays when the hand rests
@@ -1659,7 +1651,7 @@ function startIntro(again = false) {
     // (set up before she's shown, so she never flashes outside the box)
     if (!introDone) startIntro();
     await win.show();
-    hoverLoop();
+    watchCursor();
     if (await TAURI.core.invoke("is_dev")) startStats();
     setInterval(() => { if (!drag && !walk) refreshWindowInfo(); }, 2000);
   }

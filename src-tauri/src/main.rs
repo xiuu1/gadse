@@ -1,7 +1,12 @@
 // Hide the console window on Windows in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
 
 use serde::{Deserialize, Serialize};
 use tauri::{
@@ -166,6 +171,7 @@ fn set_on_top(app: &AppHandle, always_on_top: bool) {
 fn set_mode(app: &AppHandle, mode: &str) {
     if MODES.iter().any(|(id, _)| *id == mode) {
         update_settings(app, |s| s.mode = mode.into());
+        FOLLOWING.store(mode == "follow", Ordering::Relaxed);
     }
 }
 
@@ -396,6 +402,73 @@ fn surfaces() -> Vec<[i32; 3]> {
     Vec::new()
 }
 
+// ---------------------------------------------------------------------------
+// The cursor: her window is click-through but for the cat herself, so the page
+// has to know when the cursor is over it (and, following the mouse, where it
+// is anywhere). Watching it here costs next to nothing; the page only hears
+// about it ("cursor": [x, y], physical px) when it matters: at once while the
+// cursor is in her window (or she follows it) and something has moved, a few
+// times a second while all is still (she changes shape under a resting
+// cursor), and just now and then while it's somewhere else.
+// ---------------------------------------------------------------------------
+/// Whether she follows the mouse (the mode): then she's told where it is all the time.
+static FOLLOWING: AtomicBool = AtomicBool::new(false);
+
+/// Where the cursor is, and her window: [left, top, right, bottom] (physical px).
+#[cfg(windows)]
+fn cursor_and_window(_app: &AppHandle, window: &WebviewWindow) -> Option<([i32; 2], [i32; 4])> {
+    use windows_sys::Win32::{
+        Foundation::{POINT, RECT},
+        UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect},
+    };
+    let hwnd = window.hwnd().ok()?.0 as windows_sys::Win32::Foundation::HWND;
+    let mut p = POINT { x: 0, y: 0 };
+    let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    if unsafe { GetCursorPos(&mut p) == 0 || GetWindowRect(hwnd, &mut r) == 0 } {
+        return None;
+    }
+    Some(([p.x, p.y], [r.left, r.top, r.right, r.bottom]))
+}
+
+#[cfg(not(windows))]
+fn cursor_and_window(app: &AppHandle, window: &WebviewWindow) -> Option<([i32; 2], [i32; 4])> {
+    let c = app.cursor_position().ok()?;
+    let p = window.outer_position().ok()?;
+    let s = window.outer_size().ok()?;
+    Some(([c.x as i32, c.y as i32], [p.x, p.y, p.x + s.width as i32, p.y + s.height as i32]))
+}
+
+fn watch_cursor(app: AppHandle) {
+    const TICK: Duration = Duration::from_millis(33);
+    const STILL: u32 = 8; // ticks between two reports while nothing moves
+    const AWAY: u32 = 30; // ... while the cursor is somewhere else
+    let Some(window) = app.get_webview_window("main") else { return };
+    std::thread::spawn(move || {
+        let mut last = None;
+        let mut was_inside = false;
+        let mut since = AWAY;
+        loop {
+            std::thread::sleep(TICK);
+            let Some((cursor, rect)) = cursor_and_window(&app, &window) else { continue };
+            let inside = cursor[0] >= rect[0] && cursor[0] < rect[2] && cursor[1] >= rect[1] && cursor[1] < rect[3];
+            let moved = last != Some((cursor, rect));
+            last = Some((cursor, rect));
+            since += 1;
+            let every = match (inside || FOLLOWING.load(Ordering::Relaxed), moved) {
+                (true, true) => 1,
+                (true, false) => STILL,
+                (false, _) => AWAY,
+            };
+            // (leaving her window: said at once, so it lets go of the mouse)
+            if since >= every || inside != was_inside {
+                since = 0;
+                let _ = app.emit_to("main", "cursor", cursor);
+            }
+            was_inside = inside;
+        }
+    });
+}
+
 #[tauri::command]
 fn quit(app: AppHandle) {
     app.exit(0);
@@ -418,8 +491,11 @@ fn main() {
             }
 
             let handle = app.handle().clone();
-            apply_layer(&handle, on_top(&load_settings(&handle)));
+            let settings = load_settings(&handle);
+            apply_layer(&handle, on_top(&settings));
+            FOLLOWING.store(settings.mode == "follow", Ordering::Relaxed);
             init_autostart(&handle);
+            watch_cursor(handle.clone());
 
             // Clicking the cat brings it to the front; in desktop mode, sink it back
             // under the other windows as soon as you click somewhere else.
