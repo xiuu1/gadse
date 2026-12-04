@@ -441,18 +441,31 @@
 
   // closed, slightly irregular hand-drawn ring; mix (0..1) blends it into the
   // mirror image of another one (seed2)
-  function ringPath(r, seed, rough, t, seed2 = 0, mix = 0) {
+  // With w it's the brushed line drawn along that ring instead (a band, w
+  // wide on average): heavier down at the lower left, where the brush
+  // presses, lighter at the upper right.
+  function ringPath(r, seed, rough, t, seed2 = 0, mix = 0, w = 0) {
     const n = 24;
-    const pts = [];
     const wob = (a, sd) =>
       0.05 * Math.sin(2 * a + sd) +
       0.03 * Math.sin(3 * a + sd * 1.7 + t * 0.5) +
       0.018 * Math.sin(5 * a + sd * 2.3 - t * 0.3);
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2;
-      const k = 1 + rough * (mix ? lerp(wob(a, seed), wob(Math.PI - a, seed2), mix) : wob(a, seed));
-      pts.push([Math.cos(a) * r * k, Math.sin(a) * r * k]);
-    }
+    const ring = (off) => {
+      const pts = [];
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const k = 1 + rough * (mix ? lerp(wob(a, seed), wob(Math.PI - a, seed2), mix) : wob(a, seed));
+        const rr = r * k + off * (w / 2) * (1 + 0.3 * Math.cos(a - 2.3) + 0.08 * Math.sin(3 * a + seed));
+        pts.push([Math.cos(a) * rr, Math.sin(a) * rr]);
+      }
+      return smoothRing(pts);
+    };
+    // (the inside edge makes a hole: its fill-rule is evenodd)
+    return w ? ring(1) + " " + ring(-1) : ring(0);
+  }
+
+  function smoothRing(pts) {
+    const n = pts.length;
     const mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
     const m0 = mid(pts[n - 1], pts[0]);
     let d = `M${f2(m0[0])} ${f2(m0[1])}`;
@@ -686,17 +699,35 @@
     return defs;
   }
 
-  function buildEye(parent, defs, e, key, side) {
+  // the width of the shut-eye arcs in each rig (5 elsewhere): the lying head
+  // is drawn 1.4x larger and the crouching one smaller, so on screen they match
+  const LINE_W = { loaf: 3.6, crouch: 6 };
+  // ...and of the eye rings (5.6 elsewhere)
+  const RING_W = { loaf: 4, crouch: 6.6 };
+
+  function buildEye(parent, defs, e, key, side, poseName) {
     const clipId = `eclip${key}`;
     const cp = el("clipPath", { id: clipId }, defs);
     el("circle", { cx: 0, cy: 0, r: e.r * 1.2 + 4 }, cp);
 
     const g = el("g", { class: "eye" }, parent);
     const open = el("g", {}, g);
+    // the ring: black inside (it pokes out of the head), its brushed line on top
     const outer = el("path", { class: "ring-outer" }, open);
+    const ring = el("path", { class: "ring-line" }, open);
     const lid = el("rect", { class: "lid", x: -e.r * 1.4 - 8, y: -e.r * 1.25 - 6, width: e.r * 2.8 + 16, height: 0, "clip-path": `url(#${clipId})` }, open);
-    const happy = el("path", { class: "line", d: `M${-e.r * 0.82} ${e.r * 0.28} Q0 ${-e.r * 0.95} ${e.r * 0.82} ${e.r * 0.28}` }, g);
-    const closed = el("path", { class: "line", d: `M${-e.r * 0.85} ${-1} Q0 ${e.r * 0.62} ${e.r * 0.85} ${-1}` }, g);
+    // the shut-eye arcs (^ ^ happy, ︶ ︶ closed) are brushed on: a sliver
+    // that's thicker in the middle and thinner at the ends (a filled
+    // crescent, outlined for round tips). taper 1: 1.45 w in the middle, 0.4 w
+    // at the ends; 0 would be an even line w wide.
+    const w = LINE_W[poseName] ?? 5;
+    const arc = (half, y, peak, taper) => {
+      const h = half + w * 0.25 * taper, t = w * 1.05 * taper;
+      return el("path", { class: "lash", "stroke-width": w * (1 - 0.6 * taper),
+        d: `M${f2(-h)} ${f2(y)} Q0 ${f2(peak - t)} ${f2(h)} ${f2(y)} Q0 ${f2(peak + t)} ${f2(-h)} ${f2(y)} Z` }, g);
+    };
+    const happy = arc(e.r * 0.82, e.r * 0.28, -e.r * 0.95, 1);
+    const closed = arc(e.r * 0.85, -1, e.r * 0.62, 0.5); // (asleep: a softer taper)
     // surprise marks radiate from the outer top of each eye
     const spark = el("g", { class: "spark" }, g);
     const angles = side < 0 ? [-128, -152] : [-52, -28];
@@ -704,7 +735,7 @@
       const c = Math.cos(a * DEG), s = Math.sin(a * DEG);
       el("path", { d: `M${f2(c * (e.r + 7))} ${f2(s * (e.r + 7))} L${f2(c * (e.r + 14))} ${f2(s * (e.r + 14))}` }, spark);
     }
-    return { g, open, outer, lid, happy, closed, spark, seed: rand(0, 6.28), side, ...e };
+    return { g, open, outer, ring, ringW: RING_W[poseName] ?? 5.6, lid, happy, closed, spark, seed: rand(0, 6.28), side, ...e };
   }
 
   function buildRig(scene, defs, poseName, id) {
@@ -747,7 +778,7 @@
     }
 
     const face = el("g", { class: "face", filter: `url(#chalk${id})` }, head);
-    const eyes = P.eyes.map((e, i) => buildEye(face, defs, e, `${id}${poseName}${i}`, i === 0 ? -1 : 1));
+    const eyes = P.eyes.map((e, i) => buildEye(face, defs, e, `${id}${poseName}${i}`, i === 0 ? -1 : 1, poseName));
 
     const ticks = el("g", { class: "ticks" }, face);
     const [tl, tr] = P.ticks;
@@ -2416,6 +2447,7 @@
         E.op = hid; // (out of sight, seen from behind)
         E.g.setAttribute("transform", `translate(${f2(ex)} ${f2(ey)}) rotate(${f2(E.side * 10 * pk)}) scale(${sx.toFixed(3)} ${sy.toFixed(3)})`);
         E.outer.setAttribute("d", ringPath(E.r, E.seed, cur.rough, t, O.seed, other));
+        E.ring.setAttribute("d", ringPath(E.r, E.seed, cur.rough, t, O.seed, other, E.ringW));
         // (the rings are fully gone well before a yawn's squeeze is complete)
         E.open.style.opacity = ((1 - shapeFade) * (1 - smooth(0.6, 0.9, Y.squint))).toFixed(3);
         E.lid.setAttribute("height", f2((E.r * 2.5 + 12) * lidAmt));

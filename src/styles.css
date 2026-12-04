@@ -33,18 +33,17 @@ body {
 .cat .sil { fill: var(--ink); }
 .cat .tail { fill: var(--ink); }
 
-/* face: chalky two-tone rings, black inside (they poke out of the head) */
-.cat .ring-outer { fill: var(--ink); stroke: #ebe8e2; stroke-width: 5.6; }
-/* the lying head is drawn 1.4x larger, so its lines are thinner by the same
-   factor: on screen the eyes look exactly like the sitting ones */
-.cat .rig-loaf .ring-outer { stroke-width: 4; }
-.cat .rig-loaf .line { stroke-width: 3.6; }
-.cat .rig-loaf .ticks path, .cat .rig-loaf .spark path { stroke-width: 2; }
-/* crouching: the head is drawn smaller */
-.cat .rig-crouch .ring-outer { stroke-width: 6.6; }
-.cat .rig-crouch .line { stroke-width: 6; }
+/* face: chalky rings, black inside (they poke out of the head). Its lines
+   are brushed on, with uneven widths; the widths per rig are in cat.js
+   (RING_W, LINE_W): the lying head is drawn 1.4x larger and the crouching
+   one smaller, so on screen they all look the same. Everything else
+   (whiskers, surprise marks) stays plain, even lines. */
+.cat .ring-outer { fill: var(--ink); }
+.cat .ring-line { fill: #ebe8e2; fill-rule: evenodd; }
 .cat .lid { fill: var(--ink); }
-.cat .line { fill: none; stroke: #e6e3dd; stroke-width: 5; stroke-linecap: round; }
+/* the shut-eye arcs */
+.cat .lash { fill: #e6e3dd; stroke: #e6e3dd; stroke-linejoin: round; }
+.cat .rig-loaf .ticks path, .cat .rig-loaf .spark path { stroke-width: 2; }
 .cat .ticks path, .cat .spark path { fill: none; stroke: var(--chalk); stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
 /* scratching: the front legs are in front of her face. They start in her own
    ink at the chest and turn a touch lighter toward the paws (closer to the
