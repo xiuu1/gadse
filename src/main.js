@@ -932,7 +932,7 @@ function leaveMarks() {
   if (!left) return;
   if (win) {
     TAURI.event.emitTo("marks", "marks", {
-      svg: left.svg.outerHTML, floaters: left.floaters, filter: left.filter,
+      svg: left.svg.outerHTML, floaters: left.floaters,
       x: winInfo.x, y: winInfo.y, onTop, size,
     });
     return;
@@ -941,7 +941,7 @@ function leaveMarks() {
   const r = stage.getBoundingClientRect();
   snap.style.cssText = `position:absolute;left:${r.left + scrollX}px;top:${r.top + scrollY}px;width:${r.width}px;height:${r.height}px;pointer-events:none`;
   document.body.appendChild(snap);
-  const floats = GadseRig.floaters(snap, left.filter);
+  const floats = GadseRig.floaters(snap);
   const now = () => performance.now() / 1000;
   floats.adopt(left.floaters, now());
   const until = Date.now() + Math.max(2800, floats.left(now()) * 1000 + 100);

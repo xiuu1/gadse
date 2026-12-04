@@ -478,7 +478,7 @@
       });
       still.style.zIndex = 2;
       svg.parentNode.insertBefore(still, svg);
-      const floats = GadseRig.floaters(still, left.filter);
+      const floats = GadseRig.floaters(still);
       const now = () => performance.now() / 1000;
       floats.adopt(left.floaters, now());
       (function tick() {

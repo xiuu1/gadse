@@ -672,10 +672,20 @@
   // ---------------------------------------------------------------------------
   // goo's region has to hold all of her, even picked up while lying and flicked
   // sideways (measured: x -213…413, y -86…449): what's outside it is cut off
+  //
+  // Filters and the see-through window: every filter here works in sRGB
+  // (color-interpolation-filters). Left at the default, linearRGB, the browser
+  // converts the pixels to linear light and back, and on a window with nothing
+  // behind it that round trip leaves near-invisible pixels as faint light
+  // hairlines: the outline of the filter's box, or of an invisible shape in
+  // it (a dream bubble's box by her whiskers, a letter's hit area). Their
+  // colours are all near black or near white, so sRGB looks the same. And only
+  // what actually needs a filter gets one (her fur and the goo): a filter that
+  // changes nothing still draws its layer through a box of its own.
   function buildDefs(svg, id) {
     const defs = el("defs", {}, svg);
     defs.innerHTML = `
-      <filter id="fur${id}" x="-20%" y="-20%" width="140%" height="140%">
+      <filter id="fur${id}" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
         <feTurbulence type="fractalNoise" baseFrequency="0.028" numOctaves="2" seed="4" result="wob" />
         <feDisplacementMap in="SourceGraphic" in2="wob" scale="5" xChannelSelector="R" yChannelSelector="G" result="w" />
         <feTurbulence class="boil" type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="1" result="grain" />
@@ -688,9 +698,6 @@
         <feDisplacementMap in="merged" in2="wob" scale="5" xChannelSelector="R" yChannelSelector="G" result="w" />
         <feTurbulence class="boil" type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="1" result="grain" />
         <feDisplacementMap in="w" in2="grain" scale="3.2" xChannelSelector="R" yChannelSelector="G" />
-      </filter>
-      <filter id="chalk${id}" x="-30%" y="-30%" width="160%" height="160%">
-        <feOffset in="SourceGraphic" dx="0" dy="0" />
       </filter>
       <filter id="goo${id}" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB" x="-220" y="-110" width="680" height="570">
         <feGaussianBlur class="goo-blur" in="SourceGraphic" stdDeviation="0" />
@@ -777,7 +784,7 @@
       morph = { pts, to: mirroredSkull(pts) };
     }
 
-    const face = el("g", { class: "face", filter: `url(#chalk${id})` }, head);
+    const face = el("g", { class: "face" }, head);
     const eyes = P.eyes.map((e, i) => buildEye(face, defs, e, `${id}${poseName}${i}`, i === 0 ? -1 : 1, poseName));
 
     const ticks = el("g", { class: "ticks" }, face);
@@ -834,7 +841,7 @@
 
   // ---------------------------------------------------------------------------
   // Floaters: hearts when she's petted and dream bubbles while she sleeps.
-  // Small, white and chalky like her face lines (the same line boil). Hearts
+  // Small, white and chalky like her face lines. Hearts
   // pop in, float up with a gentle sway and fade out softly; bubbles are thin
   // rings with a little shine that drift up slowly, swell a touch and fade.
   // Used by the cat and by the marks window, which takes them over (with
@@ -851,8 +858,8 @@
     );
   }
 
-  function floaters(svg, filterId) {
-    const layer = (cls) => el("g", { class: cls, transform: "translate(0 16)", filter: `url(#${filterId})` }, svg);
+  function floaters(svg) {
+    const layer = (cls) => el("g", { class: cls, transform: "translate(0 16)" }, svg);
     const heartLayer = layer("hearts"), bubbleLayer = layer("bubbles");
     const items = [];
 
@@ -937,20 +944,20 @@
     const rigs = {};
     for (const name in POSES) rigs[name] = buildRig(scene, defs, name, id);
     // lying down, her eyes, whiskers and fangs are drawn here, on top of the blob she becomes
-    const eyeLayer = el("g", { class: "eye-layer", transform: "translate(0 16)", filter: `url(#chalk${id})`, "pointer-events": "none" }, svg);
+    const eyeLayer = el("g", { class: "eye-layer", transform: "translate(0 16)", "pointer-events": "none" }, svg);
     const tickLayer = el("g", { class: "ticks" }, eyeLayer);
     let carried = null; // the transition whose face is out here: { trans, R, spare }
     // scratch marks on the "glass": a mark grows behind a dragging paw, and
     // fades once the paw lifts off
-    const marks = el("g", { class: "marks", transform: "translate(0 16)", filter: `url(#chalk${id})` }, svg);
+    const marks = el("g", { class: "marks", transform: "translate(0 16)" }, svg);
 
     // hearts (petting) and dream bubbles (sleeping): see floaters() above.
     // They belong to the spot on the screen, not to her: when she's moved
     // away they're handed over (takeMarks) and float on where they were.
-    const floats = floaters(svg, `chalk${id}`);
+    const floats = floaters(svg);
     // landing dust: little chalky puffs that skid out sideways from her feet
     // and fade
-    const dustLayer = el("g", { class: "dust", transform: "translate(0 16)", filter: `url(#chalk${id})` }, svg);
+    const dustLayer = el("g", { class: "dust", transform: "translate(0 16)" }, svg);
     const dust = [];
     function puffDust(strength) {
       const n = 2 + Math.round(2 * strength);
@@ -992,8 +999,6 @@
     function dropLetterAt(m) {
       if (floorLetter) floorLetter.el.remove();
       const s = Math.hypot(m.a, m.b) || 1.15;
-      // (no filter: through one, the see-through hit area below showed as a
-      // faint outline)
       const g = letterShape(el("g", { class: "floor-letter" }, noteLayer));
       // a little more to click on than just the paper
       el("rect", { class: "hit", x: -22, y: -8, width: 44, height: 32 }, g);
@@ -1110,7 +1115,7 @@
       const { side, at } = noteSpot(H, room, "above");
       const g = el("g", { class: "note" }, noteLayer);
       const inner = el("g", {}, g);
-      const paper = el("g", { filter: `url(#chalk${id})` }, inner);
+      const paper = el("g", {}, inner);
       el("path", { class: "note-paper", d: paperPath(W, H) }, paper);
       // it was folded once, across the middle
       el("path", { class: "note-crease", d: `M${-W / 2 + 5} 0.5 L${W / 2 - 5} -0.5` }, paper);
@@ -2665,10 +2670,9 @@
         const floating = floats.take(t);
         if (!marks.childElementCount && !floating.length) return null;
         const out = el("svg", { class: "cat", viewBox: "0 0 240 256" });
-        el("defs", {}, out).appendChild(defs.querySelector(`#chalk${id}`).cloneNode(true));
         out.appendChild(marks.cloneNode(true));
         marks.replaceChildren();
-        return { svg: out, floaters: floating, filter: `chalk${id}` };
+        return { svg: out, floaters: floating };
       },
       // walking: which way she faces (1 right, -1 left), how steeply she walks
       // up (down to -1) or down (up to 1) the screen, and how fast she goes

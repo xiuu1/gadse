@@ -34,7 +34,7 @@
         stage.style.transformOrigin = "120px 247px";
         stage.style.transform = size === 1 ? "" : `scale(${size})`;
         // hearts and bubbles still in the air float on from where they were
-        floats = GadseRig.floaters(stage.firstElementChild, payload.filter);
+        floats = GadseRig.floaters(stage.firstElementChild);
         floats.adopt(payload.floaters || [], now());
         if (!ticking) tick();
         await win.setAlwaysOnTop(payload.onTop);
