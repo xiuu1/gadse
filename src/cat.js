@@ -677,9 +677,7 @@
         <feDisplacementMap in="w" in2="grain" scale="3.2" xChannelSelector="R" yChannelSelector="G" />
       </filter>
       <filter id="chalk${id}" x="-30%" y="-30%" width="160%" height="160%">
-        <feTurbulence class="boil" type="fractalNoise" baseFrequency="0.7" numOctaves="2" seed="2" result="n" />
-        <feDisplacementMap in="SourceGraphic" in2="n" scale="3" xChannelSelector="R" yChannelSelector="G" result="d" />
-        <feGaussianBlur in="d" stdDeviation="0.45" />
+        <feOffset in="SourceGraphic" dx="0" dy="0" />
       </filter>
       <filter id="goo${id}" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB" x="-220" y="-110" width="680" height="570">
         <feGaussianBlur class="goo-blur" in="SourceGraphic" stdDeviation="0" />
@@ -963,7 +961,9 @@
     function dropLetterAt(m) {
       if (floorLetter) floorLetter.el.remove();
       const s = Math.hypot(m.a, m.b) || 1.15;
-      const g = letterShape(el("g", { class: "floor-letter", filter: `url(#chalk${id})` }, noteLayer));
+      // (no filter: through one, the see-through hit area below showed as a
+      // faint outline)
+      const g = letterShape(el("g", { class: "floor-letter" }, noteLayer));
       // a little more to click on than just the paper
       el("rect", { class: "hit", x: -22, y: -8, width: 44, height: 32 }, g);
       floorLetter = {
@@ -974,7 +974,7 @@
     function updateFloorLetter(dt) {
       const d = floorLetter;
       if (!d) return;
-      const floorY = FLOOR - 18 * d.s; // where its bottom edge touches down
+      const floorY = FLOOR - 16.5 * d.s; // where it lands (its bottom edge a touch below her feet)
       if (!d.landed) {
         d.vy += 1500 * dt;
         d.y += d.vy * dt;
@@ -2479,6 +2479,8 @@
           const mx = YW.x + lookX * 0.6 + turn * 9, my = YW.y - YW.up * Y.raise + cur.eyeY * 0.5 + lookY * 0.4;
           const m = ch > 0.04 ? mouthShape(P.smack.w, P.smack.h, ch) : mouthShape(YW.w, YW.h, Y.open);
           M.g.setAttribute("transform", `translate(${f2(mx)} ${f2(my)})`);
+          // only a pixel or two open, it would be a thin red hairline: it fades in
+          M.g.style.opacity = smooth(0.5, 3, m.h).toFixed(3);
           M.inside.setAttribute("d", m.d);
           M.clip.setAttribute("d", m.d);
           M.teeth.setAttribute("d", ch > 0.04 ? "" : m.fangs); // too small for fangs
