@@ -598,15 +598,20 @@ fn surfaces() -> Vec<[i32; 3]> {
 static CUCUMBER: AtomicBool = AtomicBool::new(false);
 
 /// Out or away: the page hears about it ("cucumber": bool); the watch_cursor
-/// thread puts its window on the cursor. Away, it's parked far off the screen.
+/// thread puts its window on the cursor. Away, it's hidden (see park_cucumber).
+/// An open menu is redrawn, so its row says give or put away as it is now
+/// (she can eat it while the menu's still open).
 fn set_cucumber(app: &AppHandle, out: bool) {
     CUCUMBER.store(out, Ordering::Relaxed);
     if !out {
         if let Some(window) = app.get_webview_window("cucumber") {
-            place_cucumber(&window, [-20000, -20000]);
+            park_cucumber(&window);
         }
     }
     let _ = app.emit_to("main", "cucumber", out);
+    if MENU_OPEN.load(Ordering::Relaxed) {
+        send_menu(app, false);
+    }
 }
 
 /// Called from the page: she ate it, or it's put away (she fell asleep, ...).
@@ -620,14 +625,28 @@ fn cucumber(app: AppHandle, out: bool) {
 /// the arrow pointing into it). Must match cucumber.html / tauri.conf.json.
 const CUCUMBER_TIP: [f64; 2] = [42.0, 40.0];
 
-/// Moves the cucumber's window there (physical px), keeping it above everything,
-/// her window too (clicking her brings hers to the front).
+/// Moves the cucumber's window there (physical px) and shows it, keeping it
+/// above everything, her window too (clicking her brings hers to the front).
 #[cfg(windows)]
 fn place_cucumber(window: &WebviewWindow, at: [i32; 2]) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOSIZE};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOSIZE, SWP_SHOWWINDOW};
     let Ok(hwnd) = window.hwnd() else { return };
     unsafe {
-        SetWindowPos(hwnd.0 as _, HWND_TOPMOST, at[0], at[1], 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+        SetWindowPos(hwnd.0 as _, HWND_TOPMOST, at[0], at[1], 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
+}
+
+/// Put away: hidden, and parked far off the screen too. Only parking it isn't
+/// enough: Windows pulls windows that are on no screen back onto one when the
+/// displays change (waking up, a monitor plugged in or out, scaling), and it
+/// would sit in the top left corner. (Hidden and shown right here, with the
+/// same call that moves it, so the webview inside is left as it is.)
+#[cfg(windows)]
+fn park_cucumber(window: &WebviewWindow) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER};
+    let Ok(hwnd) = window.hwnd() else { return };
+    unsafe {
+        SetWindowPos(hwnd.0 as _, 0 as _, -20000, -20000, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_HIDEWINDOW);
     }
 }
 
@@ -655,6 +674,13 @@ fn hers_at(_window: &WebviewWindow, _cursor: [i32; 2]) -> bool {
 #[cfg(not(windows))]
 fn place_cucumber(window: &WebviewWindow, at: [i32; 2]) {
     let _ = window.set_position(tauri::PhysicalPosition::new(at[0], at[1]));
+    let _ = window.show();
+}
+
+#[cfg(not(windows))]
+fn park_cucumber(window: &WebviewWindow) {
+    let _ = window.hide();
+    let _ = window.set_position(tauri::PhysicalPosition::new(-20000, -20000));
 }
 
 /// Where the cursor is, and her window: [left, top, right, bottom] (physical px).
@@ -717,7 +743,7 @@ fn watch_cursor(app: AppHandle) {
                         placed = Some(at);
                     }
                 } else if placed.take().is_some() {
-                    place_cucumber(treat, [-20000, -20000]);
+                    park_cucumber(treat);
                 }
             }
             let inside = cursor[0] >= rect[0] && cursor[0] < rect[2] && cursor[1] >= rect[1] && cursor[1] < rect[3];
@@ -767,8 +793,10 @@ fn main() {
             let settings = load_settings(&handle);
             apply_layer(&handle, on_top(&settings));
             // the cucumber on the cursor never takes a click
+            // (and it starts put away: created shown, so its page draws, then hidden)
             if let Some(treat) = app.get_webview_window("cucumber") {
                 let _ = treat.set_ignore_cursor_events(true);
+                park_cucumber(&treat);
             }
             // the menu closes when it loses focus
             if let Some(menu) = app.get_webview_window("menu") {
