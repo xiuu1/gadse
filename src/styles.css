@@ -20,6 +20,9 @@ body {
 /* the cat's own 240×256 box; in the app it sits PAD in from the window's edges (main.js) */
 #stage { position: absolute; left: 0; top: 0; width: 240px; height: 256px; }
 
+/* the browser preview's cucumber on the pointer (in the app it's a window of its own) */
+.cucumber { position: fixed; left: 0; top: 0; width: 64px; height: 64px; pointer-events: none; z-index: 10; }
+
 /* only painted parts of the cat take the mouse; the empty svg box doesn't */
 .cat { width: 100%; height: 100%; display: block; overflow: visible; pointer-events: none; }
 .cat .rig, .cat .rig * { pointer-events: visiblePainted; cursor: grab; }

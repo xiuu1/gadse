@@ -131,6 +131,10 @@ function brainTick() {
     return feel("sit", rand(4000, 8000), { drift: 0.3, ...look });
   }
 
+  // the cucumber's out: she has eyes for nothing else. She sits up (no
+  // lying down, no dozing off) and watches it, keen.
+  if (following) return feel(Math.random() < 0.45 ? "sit-playful" : "sit", rand(1500, 3500), { ...cucumberLook(), saccade: 0.2 });
+
   // done playing on her back: she sits up (never straight into lying)
   if (onBack()) return feel("sit", rand(4000, 8000));
 
@@ -194,7 +198,7 @@ function fangTick() {
 
 // ---------------------------------------------------------------------------
 // Roaming: when allowed (right-click menu → Mode → "Roam freely"; the other
-// modes are "Stay put" and "Follow the mouse"), she now and then
+// mode is "Stay put"), she now and then
 // waddles a little way in any direction (left, right, up, down, diagonally),
 // staying on her screen. Anything you do to her (click, drag, menu) stops her.
 // ---------------------------------------------------------------------------
@@ -214,9 +218,8 @@ async function loadSettings() {
   onTop = !!s.always_on_top;
   introDone = !!s.intro_done;
   catName = s.name || "";
-  setFollowing(s.mode === "follow");
   setSize(s.size || 1);
-  // (following, she keeps going; only what doesn't fit the mode is dropped)
+  // (following the cucumber, she keeps going; only what doesn't fit the mode is dropped)
   if ((!roamAllowed && !(walk && walk.follow)) || (!lettersAllowed && outing)) stopWalk();
 }
 
@@ -245,7 +248,7 @@ function setSize(s) {
 // roamedUp: she walked to the height she's at, so a window's top edge that
 // happens to be there isn't something she's standing on.
 let roamedUp = false;
-// free: the whole screen, even up on a window (following the mouse).
+// free: the whole screen, even up on a window (following the cucumber).
 async function walkBounds(free = false) {
   const slack = 12 * size; // her box has a little empty space at the ends
   const above = GROUND * (1 - size); // the empty top of the stage when she's smaller
@@ -427,16 +430,123 @@ function arrivedFrom(w) {
 }
 
 // ---------------------------------------------------------------------------
-// Following the mouse (right-click menu → Mode → "Follow the mouse").
-// She walks after the pointer, runs when it's far away, turns gradually and
-// sits down near it (not under it). While it stays there she lives as always,
-// but doesn't stroll, chase or go for letters. Sitting or lying, she gets up
-// again as soon as it's gone; only asleep she stays. Touching her interrupts
-// it; she carries on a moment later.
+// The cucumber (right-click menu → "Give her a cucumber"; not while she's
+// asleep, or while she's off for a letter or has it in her mouth): a slice
+// of cucumber appears on the pointer and she follows it.
+// She walks after it, runs when it's far away, turns gradually and sits down
+// near it (not under it), watching it keenly: no strolls, chases or letters,
+// no lying down or dozing off while it's out. Held to her head (or clicking
+// her with it) she takes it and munches it, happily. With a letter on the
+// floor or open she stays with it rather than follow, but still takes the
+// cucumber. Behind a window (not always on top) she can't be fed through
+// it. The menu (the same item) puts it away again. Touching her interrupts the following; she
+// carries on a moment later. In the app the cucumber is a window of its own
+// that the Rust side keeps on the cursor; in the preview it's in the page.
 // ---------------------------------------------------------------------------
-let following = false;
-const cursor = { x: null, y: null }; // px of the screen (the page in the preview), physical in the app
-if (!win) window.addEventListener("pointermove", (e) => { cursor.x = e.clientX; cursor.y = e.clientY; });
+let following = false; // the cucumber's out
+// px of the screen (the page in the preview), physical in the app; seen: her
+// window is what's under it (no other window covers her there)
+const cursor = { x: null, y: null, seen: true };
+const CUCUMBER_TIP = [42, 40]; // where the pointer's tip is on the cucumber (cucumber.html)
+let cucumberImg = null; // the preview's cucumber
+if (!win) window.addEventListener("pointermove", (e) => {
+  cursor.x = e.clientX;
+  cursor.y = e.clientY;
+  if (cucumberImg) cucumberImg.style.transform = `translate(${cursor.x - CUCUMBER_TIP[0]}px, ${cursor.y - CUCUMBER_TIP[1]}px)`;
+});
+
+// out or away (from the menu, or here: eaten, refused)
+// whether she can take a cucumber now: not asleep, not still in her parcel,
+// not off for a letter or with one in her mouth
+const canTreat = () => !sleeping && !intro && !outing && cat.letterAt !== "mouth";
+function setCucumber(out) {
+  // she can't have it: it's put straight away
+  if (out && !canTreat()) return putCucumberAway();
+  // (just dozing off, she's wide awake again)
+  if (out && !following) { dozing = null; headArmed = false; }
+  setFollowing(out);
+  if (win) return;
+  if (out && !cucumberImg) {
+    cucumberImg = Object.assign(document.createElement("img"), { src: "cucumber.svg", alt: "", className: "cucumber" });
+    document.body.appendChild(cucumberImg);
+  }
+  if (cucumberImg) {
+    cucumberImg.style.display = out ? "" : "none";
+    if (cursor.x != null) cucumberImg.style.transform = `translate(${cursor.x - CUCUMBER_TIP[0]}px, ${cursor.y - CUCUMBER_TIP[1]}px)`;
+  }
+}
+function putCucumberAway() {
+  setCucumber(false);
+  if (TAURI) TAURI.core.invoke("cucumber", { out: false });
+}
+
+// the pointer in her window's (the page's) px
+function cursorHere() {
+  if (cursor.x == null) return null;
+  return win ? [(cursor.x - winInfo.x) / winInfo.scale, (cursor.y - winInfo.y) / winInfo.scale] : [cursor.x, cursor.y];
+}
+
+// the middle of her head, as drawn right now (page px)
+function headCentre() {
+  for (const h of svg.querySelectorAll(".head")) {
+    const r = h.getBoundingClientRect();
+    if (r.width > 0) return [r.left + r.width / 2, r.top + r.height / 2];
+  }
+  return null;
+}
+
+// where she looks to keep her eyes on the cucumber (gaze px)
+function cucumberLook() {
+  const p = cursorHere(), h = headCentre();
+  if (!p || !h) return {};
+  const dx = p[0] - h[0], dy = p[1] - h[1], d = Math.hypot(dx, dy) || 1;
+  const k = Math.min(1, d / (120 * size));
+  return { lookX: (dx / d) * 6 * k, lookY: (dy / d) * 5 * k };
+}
+
+// the pointer (the cucumber's tip) on her head
+function cucumberAtHead() {
+  if (!cursor.seen) return false; // (a window in front of her: not through that)
+  const p = cursorHere();
+  if (!p || p[0] < 0 || p[1] < 0 || p[0] >= window.innerWidth || p[1] >= window.innerHeight) return false;
+  const el = document.elementFromPoint(p[0], p[1]);
+  return !!(el && el.closest && el.closest(".cat .rig .head"));
+}
+
+// she takes it: it's gone from the pointer, and she sits and munches it
+// with happy eyes, then a heart or two. Lying or on her back she sits up
+// for it first.
+let eating = 0; // which meal (a newer one, or being picked up, ends it)
+function feed() {
+  putCucumberAway();
+  stopWalk(true);
+  strollOn = null;
+  dozing = null;
+  mood.affection = clamp01(mood.affection + 0.2);
+  mood.energy = clamp01(mood.energy + 0.05);
+  const meal = ++eating;
+  feel("sit-eat", 6000);
+  lockedUntil = Date.now() + 6000;
+  cat.bump(0.4);
+  // (getting up into a sit takes a moment: she chews once she's sitting)
+  const start = Date.now();
+  (function munch() {
+    if (meal !== eating || held || cat.state !== "sit-eat") return;
+    const s = cat.chew(5 + Math.floor(Math.random() * 3));
+    if (s === false) {
+      if (Date.now() - start < 2500) setTimeout(munch, 120);
+      return;
+    }
+    stateUntil = lockedUntil = Date.now() + s * 1000 + 400;
+    setTimeout(() => {
+      if (meal !== eating || held || cat.state !== "sit-eat") return;
+      feel("sit-petted", 1800);
+      lockedUntil = Date.now() + 1800;
+      cat.heart(-1);
+      cat.heart(1, rand(0.2, 0.35));
+    }, s * 1000 + 300);
+  })();
+}
 
 // where her window should be so the pointer is at her body
 function followTarget() {
@@ -456,8 +566,23 @@ function setFollowing(on) {
   if (on && (walk || chase) && !outing) stopWalk();
   if (on) strollOn = null;
 }
+let atHead = 0; // how many checks in a row the cucumber's been at her head
+// (given from the menu, the pointer is still on her: she only takes it once
+// it's been somewhere else and then held to her head; clicking her works at once)
+let headArmed = false;
 setInterval(async () => {
-  if (!following || intro || brainPaused || sleeping || cat.letterAt) return;
+  if (!following || brainPaused || !canTreat()) return;
+  // held to her head a moment: she takes it
+  const there = cucumberAtHead();
+  if (!there) headArmed = true;
+  atHead = headArmed && there && !held && !press && !drag && !walkStarting ? atHead + 1 : 0;
+  if (atHead >= 2) return void ((atHead = 0), feed());
+  // with the letter down or open she stays with it (and looks at it)
+  if (cat.letterAt) return;
+  // sitting near it, her eyes follow it about
+  if (!walk && !held && Date.now() > lockedUntil && (cat.state === "sit" || cat.state === "sit-playful") && Math.random() < 0.5) {
+    cat.setState(cat.state, { ...cucumberLook(), saccade: 0.2 });
+  }
   if (walk || walkStarting || held || press || drag || chase || outing || (Date.now() < lockedUntil && !dozing)) return;
   const to = followTarget();
   if (!to) return;
@@ -964,7 +1089,7 @@ function tryYawn(force) {
   return true;
 }
 
-let dozing = null; // just dozing off (following the mouse she still gets up)
+let dozing = null; // just dozing off (the cucumber coming out still gets her up)
 function fallAsleep() {
   const doze = (dozing = {});
   feel("lie-tired", 3200);
@@ -1277,9 +1402,10 @@ function overCat(x, y) {
 
 function watchCursor() {
   setIgnore(true); // (until we hear where it is)
-  TAURI.event.listen("cursor", ({ payload: [x, y] }) => {
+  TAURI.event.listen("cursor", ({ payload: [x, y, seen] }) => {
     cursor.x = x;
     cursor.y = y;
+    cursor.seen = seen !== 0;
     if (drag || press || introPress) return setIgnore(false);
     setIgnore(!overCat((x - winInfo.x) / winInfo.scale, (y - winInfo.y) / winInfo.scale));
   });
@@ -1370,7 +1496,9 @@ async function release(e) {
     refreshWindowInfo();
   } else if (press && e.type === "pointerup") {
     press = null;
-    pet(e.clientX);
+    // with the cucumber out, a click gives it to her (a letter comes first)
+    if (following && canTreat()) feed();
+    else pet(e.clientX);
   }
   press = null;
   if (!held) document.documentElement.classList.remove("dragging");
@@ -1385,7 +1513,12 @@ svg.addEventListener("contextmenu", (e) => {
   press = null;
   stopWalk();
   if (following) lockedUntil = Date.now() + 5000; // (while you choose)
-  if (TAURI) TAURI.core.invoke("show_menu", { intro: !!intro });
+  // an open note is folded away (quietly, no heart)
+  if (cat.letterAt === "open") {
+    cat.closeLetter();
+    feel("sit", rand(3000, 6000));
+  }
+  if (TAURI) TAURI.core.invoke("show_menu", { intro: !!intro, noTreat: !canTreat() });
 });
 
 // ---------------------------------------------------------------------------
@@ -1653,7 +1786,7 @@ function startIntro(again = false) {
   brainPaused = false;
   strollOn = null;
   const me = (intro = introLast = GadseIntro.create({
-    stage, svg, cat,
+    stage, svg, cat, named: catName,
     // the window doesn't take the keyboard by itself (focus: false)
     focus: () => (win ? win.setFocus().catch(() => {}) : null),
     menu: () => { if (TAURI) TAURI.core.invoke("show_menu", { intro: true }); },
@@ -1695,6 +1828,7 @@ function startIntro(again = false) {
     TAURI.event.listen("reset-position", goHome);
     TAURI.event.listen("dev", (e) => devCommand(e.payload));
     TAURI.event.listen("settings-changed", loadSettings);
+    TAURI.event.listen("cucumber", ({ payload }) => setCucumber(!!payload));
     await loadSettings();
     await goHome();
     // (set up before she's shown, so she never flashes outside the box)
@@ -1709,10 +1843,11 @@ function startIntro(again = false) {
   setInterval(brainTick, 1000);
 })();
 
-// handy for previewing: GadseDebug.cat.setState("lie-watch"), GadseDebug.mood.energy = 0.2
+// handy for previewing: GadseDebug.cat.setState("lie-watch"), GadseDebug.mood.energy = 0.2,
+// GadseDebug.cucumber(true) (the preview has no menu)
 window.GadseDebug = {
   mood, cat, dev: devCommand, intro: startIntro, get introNow() { return intro; }, get name() { return catName; }, walk: startWalk, get at() { return [mover.x, mover.y]; }, outing: startOuting, setSize,
   chase: startChase, get chasing() { return chase && chase.phase; },
-  get walking() { return !!walk; }, get following() { return following; }, follow: setFollowing, get sleeping() { return sleeping; },
+  get walking() { return !!walk; }, get following() { return following; }, cucumber: setCucumber, feed, get sleeping() { return sleeping; },
   get outing_() { return outing && outing.phase; }, get letter() { return cat.letterAt; },
 };

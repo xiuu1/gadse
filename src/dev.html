@@ -40,7 +40,7 @@
     <h2>Settings</h2>
     <div class="box">
       <label class="toggle">Always on top <input type="checkbox" id="set-top" /></label>
-      <label class="toggle">Mode <select id="set-mode"><option value="stay">Stay put</option><option value="wander">Roam freely</option><option value="follow">Follow the mouse</option></select></label>
+      <label class="toggle">Mode <select id="set-mode"><option value="stay">Stay put</option><option value="wander">Roam freely</option></select></label>
       <label class="toggle">Bring letters <input type="checkbox" id="set-letters" /></label>
       <label class="toggle">Size <input type="range" id="set-size" min="0.4" max="1" step="0.05" /></label>
       <label class="toggle">Start with computer <input type="checkbox" id="set-autostart" /></label>
@@ -53,6 +53,8 @@
         <button data-cmd="resume">Resume</button>
         <button data-cmd="home">Call home</button>
         <button data-cmd="intro">Play intro</button>
+        <button id="cucumber-out">Cucumber out</button>
+        <button id="cucumber-away">Cucumber away</button>
       </div>
       <div class="btns" style="margin-top: 6px">
         <span class="muted">Intro from:</span>
@@ -162,6 +164,8 @@
         if (cmd) send(cmd);
       });
       $("pause").onclick = () => send("pause");
+      $("cucumber-out").onclick = () => invoke("cucumber", { out: true });
+      $("cucumber-away").onclick = () => invoke("cucumber", { out: false });
       $("quit").onclick = () => invoke("quit");
 
       // settings

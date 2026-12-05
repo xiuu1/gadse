@@ -17,6 +17,7 @@
 //   cat.setFacing(dir, steep), cat.setPace(pxPerSec)   (walking; the other side-on poses face that way too)
 //   cat.yawn() (sitting or lying; false if she can't right now)
 //   cat.smack() (asleep: smacks her lips; false if she's awake)
+//   cat.chew(n) (sitting, awake: munches something; how long it takes in s, or false)
 //   cat.setLetter(bool, instant?), cat.dropLetter(), cat.pickUpLetter()   (a letter in her mouth / on the floor)
 //   cat.openLetter(text, room?), cat.placeLetter(room), cat.closeLetter(), cat.letterAt, cat.letterPart(el)   (the note above her)
 //   cat.blink(), cat.twitchEar(), cat.bump(), cat.skid(), cat.heart(side), cat.dream(n), cat.setFangs(bool)
@@ -82,6 +83,8 @@
     "sit-playful": { pose: "sit", eye: 1.1, rough: 1.3, earL: -9, earR: -8, wiggle: 1, tailAmp: 12, tailSpeed: 3.2, tailCurl: -2, blinkEvery: 3, saccade: 2.2 },
     "sit-tired": { pose: "sit", lid: 0.52, eyeY: 2, hy: 5, tilt: 4, earL: 18, earR: 13, tailAmp: 1.5, tailSpeed: 0.45, tailCurl: -4, breathe: 1.5, breatheSpeed: 0.6, drift: 0.5, blinkEvery: 2.6, saccade: 0.4 },
     "sit-sad": { pose: "sit", eye: 0.86, eyeY: 3, lid: 0.34, slant: 24, hy: 7, tilt: -6, turn: 0.15, lookY: 4, earL: 40, earR: 34, tailAmp: 1, tailSpeed: 0.35, tailCurl: -8, breatheSpeed: 0.7, drift: 0.35, blinkEvery: 5, saccade: 0.3 },
+    // munching something tasty (cat.chew): happy eyes, ears relaxed, a soft purr
+    "sit-eat": { pose: "sit", happy: 1, earL: 5, earR: 5, purr: 0.5, tailAmp: 8, tailSpeed: 2.2, tailCurl: 2, drift: 0.3, saccade: 0, blinkEvery: 999 },
     "sit-petted": { pose: "sit", happy: 1, earL: 9, earR: 9, purr: 1, tailAmp: 7, tailSpeed: 2, tailCurl: 2, drift: 0.4, saccade: 0 },
     // scratching at the inside of the screen, like a cat at a window: her
     // front legs reach up past her head and drag slowly down the glass in turns
@@ -170,6 +173,8 @@
       // and sink a little (earDrop). roll: how far the head tilts to one side
       // (deg), back: how much shorter it looks tipped back (0..1).
       yawn: { x: 1, y: 19, w: 21, h: 22, up: 12, eyeUp: 15, lift: 9, roll: 7, back: 0.2, earRoot: -22, earDrop: 7, chin: 42 },
+      // eating (cat.chew): the little chewing mouth, where the yawn opens
+      smack: { w: 12, h: 8, nod: 1.8 },
       // the underside is drawn a touch lower on the left: the fur filter pulls
       // the right side down, so on screen it comes out flat on the floor
       body: "M-21 124 C -23 160, -30 196, -30 216 C -30 228, -25 231.8, -14 231.8 C -4 231.8, 4 230.6, 12 230.2 C 23 230, 30 229, 29.5 214 C 28 194, 22 160, 20 124 Z",
@@ -1195,6 +1200,7 @@
     let shown = pose; // the rig currently drawn (the "from" rig during a transition)
     let trans = null; // pose transition { from, to, t0, dur }
     let fangsOn = false, fangs = 0; // on/off, eased 0..1
+    let munch = 0; // smacking or chewing (eased 0..1): the vampire fangs are put away for it
     let letterOn = false, letter = 0; // a letter in her mouth: on/off, eased 0..1
     const frozen = {}; // design-sheet freeze frames, see freeze()
     const gooBlur = defs.querySelector(".goo-blur");
@@ -1312,7 +1318,7 @@
       chew = 0;
       if (!smack) return;
       const s = frozen.smack != null ? frozen.smack : t - smack.t0;
-      if (s >= smack.end || cur.closed < 0.5) { smack = null; return; }
+      if (s >= smack.end || (!smack.awake && cur.closed < 0.5)) { smack = null; return; }
       for (const c of smack.chews) {
         const p = (s - c.at) / c.dur;
         if (p > 0 && p < 1) chew = Math.max(chew, c.big * smooth(0, 0.5, p) * (1 - smooth(0.55, 1, p)));
@@ -1548,7 +1554,7 @@
       if (!still || held || fall.on || trans || yawn || smack || blinkT >= 0 || earTwitch > 0.02 || t - stateT < 1.2) return FPS;
       if (dust.length || floats.hearts() || (floorLetter && !floorLetter.landed)) return FPS;
       if (note && (note.tc != null || note.next || t - note.t0 < 1 || Math.abs(note.x.v) + Math.abs(note.y.v) > 0.5)) return FPS;
-      if (Math.abs((fangsOn ? 1 : 0) - fangs) > 0.01 || Math.abs((letterOn ? 1 : 0) - letter) > 0.01) return FPS;
+      if (Math.abs((fangsOn ? 1 : 0) - fangs) > 0.01 || Math.abs((letterOn ? 1 : 0) - letter) > 0.01 || munch > 0.01) return FPS;
       for (const [s, eps] of SPRINGS) if (Math.abs(s.v) > eps) return FPS;
       return still;
     }
@@ -1704,6 +1710,7 @@
       } else scene.removeAttribute("filter");
 
       fangs += ((fangsOn ? 1 : 0) - fangs) * (1 - Math.exp(-dt * 6));
+      munch += ((smack ? 1 : 0) - munch) * (1 - Math.exp(-dt * 10));
       letter += ((letterOn ? 1 : 0) - letter) * (1 - Math.exp(-dt * 12));
 
       for (const name in rigs) {
@@ -2472,9 +2479,11 @@
       R.ticks.setAttribute("transform", `translate(${f2(turn * 7)} ${f2(0.3 * squeezeY + 2 * pk + low)})`);
       R.ticks.style.opacity = (0.85 * (1 - clamp(cur.closed, 0, 1) * 0.4) * (1 - smooth(6, 20, upBy))).toFixed(3);
 
-      // the little vampire fangs give way to the open mouth. With a letter in
+      // the little vampire fangs give way to the open mouth (yawning), and
+      // to the little chewing one for as long as she smacks or chews (not just
+      // while it's open, so they don't flicker between chews). With a letter in
       // her mouth they bite into its top edge (a little lower, over the paper)
-      const fangsShown = fangs * (1 - smooth(0, 0.25, Y.open));
+      const fangsShown = fangs * (1 - smooth(0, 0.25, Y.open)) * (1 - munch);
       R.fangs.style.opacity = (fangsShown * (1 - smooth(8, 25, upBy))).toFixed(3);
       R.fangs.style.display = fangsShown > 0.001 ? "" : "none";
       const [fx, fy, fs] = P.fangs;
@@ -2744,7 +2753,7 @@
       // a big yawn, sitting or lying; false if she can't right now (walking,
       // held, asleep, mid-transition, already yawning...)
       yawn() {
-        if (yawn || held || fall.on || trans || letterOn || !POSES[shown].yawn) return false;
+        if (yawn || smack || held || fall.on || trans || letterOn || !POSES[shown].yawn) return false;
         if (cur.closed > 0.4 || cur.happy > 0.4 || cur.scratch > 0.2 || cur.paw > 0.2 || cur.stretch > 0.2) return false;
         yawn = { t0: t, dur: rand(2.5, 3.1), side: Math.random() < 0.5 ? -1 : 1, big: rand(0.88, 1) };
         blinkT = -1;
@@ -2764,6 +2773,21 @@
         }
         smack = { t0: t, chews, end: at };
         return true;
+      },
+      // awake, sitting, she munches something: n quick chews, her head
+      // nodding along. Returns how long it takes (s), or false if she can't
+      // right now (not sitting yet, held, yawning...)
+      chew(n = 6) {
+        if (smack || yawn || held || fall.on || trans || shown !== "sit" || cur.closed > 0.4) return false;
+        const chews = [];
+        let at = 0;
+        for (let i = 0; i < n; i++) {
+          const dur = rand(0.3, 0.42);
+          chews.push({ at, dur, big: rand(0.7, 1) * (i === n - 1 ? 0.6 : 1) });
+          at += dur + rand(0.03, 0.12) + (i === 2 && Math.random() < 0.5 ? 0.35 : 0);
+        }
+        smack = { t0: t, chews, end: at, awake: true };
+        return at;
       },
       twitchEar() { earTwitch = 1; },
       // pulling up short: a puff of dust and a wobble

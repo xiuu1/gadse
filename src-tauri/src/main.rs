@@ -4,15 +4,15 @@
 use std::{
     fs,
     path::PathBuf,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
     time::Duration,
 };
 
 use serde::{Deserialize, Serialize};
-use tauri::{
-    menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu},
-    AppHandle, Emitter, Manager, WebviewWindow, Wry,
-};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 /// Settings that are stored by the app itself. (Autostart state is owned by the OS,
@@ -38,12 +38,12 @@ struct Settings {
     /// from before there were modes: only read, to pick the mode (see load_settings)
     #[serde(skip_serializing)]
     roam: Option<bool>,
-    #[serde(skip_serializing)]
-    follow: Option<bool>,
 }
 
 /// What she can be set to, and how it's called in the menu.
-const MODES: [(&str, &str); 3] = [("stay", "Stay put"), ("wander", "Roam freely"), ("follow", "Follow the mouse")];
+/// (There used to be "Follow the mouse" too: now she follows the cucumber instead,
+/// and a stored "follow" reads as the default.)
+const MODES: [(&str, &str); 2] = [("stay", "Stay put"), ("wander", "Roam freely")];
 
 impl Default for Settings {
     fn default() -> Self {
@@ -56,7 +56,6 @@ impl Default for Settings {
             intro_done: false,
             name: String::new(),
             roam: None,
-            follow: None,
         }
     }
 }
@@ -77,12 +76,7 @@ fn load_settings(app: &AppHandle) -> Settings {
 fn read_settings(stored: Option<&str>) -> Settings {
     let mut settings: Settings = stored.and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default();
     if !MODES.iter().any(|(id, _)| *id == settings.mode) {
-        settings.mode = match (settings.follow, settings.roam) {
-            (Some(true), _) => "follow",
-            (_, Some(false)) => "stay",
-            _ => "wander",
-        }
-        .into();
+        settings.mode = if settings.roam == Some(false) { "stay" } else { "wander" }.into();
     }
     settings
 }
@@ -171,7 +165,6 @@ fn set_on_top(app: &AppHandle, always_on_top: bool) {
 fn set_mode(app: &AppHandle, mode: &str) {
     if MODES.iter().any(|(id, _)| *id == mode) {
         update_settings(app, |s| s.mode = mode.into());
-        FOLLOWING.store(mode == "follow", Ordering::Relaxed);
     }
 }
 
@@ -188,8 +181,8 @@ fn set_letters(app: &AppHandle, letters: bool) {
     update_settings(app, |s| s.letters = letters);
 }
 
-/// The sizes offered in the menu: full size is the largest.
-const SIZES: [(f64, &str); 4] = [(1.0, "Big"), (0.85, "Medium"), (0.7, "Small"), (0.55, "Tiny")];
+/// The sizes offered in the menu (in this order): full size is the largest.
+const SIZES: [(f64, &str); 4] = [(1.0, "Large"), (0.85, "Medium"), (0.7, "Small"), (0.55, "Tiny")];
 
 fn set_size(app: &AppHandle, size: f64) {
     update_settings(app, |s| s.size = size.clamp(0.3, 1.0));
@@ -211,59 +204,248 @@ fn init_autostart(app: &AppHandle) {
     update_settings(app, |s| s.autostart_initialized = true);
 }
 
-/// intro: she's still in her parcel (the first-start intro): only what makes
-/// sense before she's out (no mode, no letters).
-fn build_menu(app: &AppHandle, intro: bool) -> tauri::Result<Menu<Wry>> {
-    let settings = load_settings(app);
-    let autostart_enabled = app.autolaunch().is_enabled().unwrap_or(false);
-
-    let on_top = CheckMenuItem::with_id(app, "on_top", "Always on top", true, settings.always_on_top, None::<&str>)?;
-    let mode = Submenu::with_id(app, "mode", "Mode", true)?;
-    for (id, label) in MODES {
-        mode.append(&CheckMenuItem::with_id(app, format!("mode:{id}"), label, true, settings.mode == id, None::<&str>)?)?;
-    }
-    let autostart = CheckMenuItem::with_id(app, "autostart", "Start with computer", true, autostart_enabled, None::<&str>)?;
-    let letters = CheckMenuItem::with_id(app, "letters", "Bring letters", true, settings.letters, None::<&str>)?;
-    let size = Submenu::with_id(app, "size", "Size", true)?;
-    for (value, label) in SIZES {
-        let checked = (settings.size - value).abs() < 0.01;
-        size.append(&CheckMenuItem::with_id(app, format!("size:{value}"), label, true, checked, None::<&str>)?)?;
-    }
-    let quit = MenuItem::with_id(app, "quit", "Quit gadse", true, None::<&str>)?;
-
-    if intro {
-        return Menu::with_items(app, &[&on_top, &size, &autostart, &PredefinedMenuItem::separator(app)?, &quit]);
-    }
-    Menu::with_items(
-        app,
-        &[&mode, &on_top, &letters, &size, &autostart, &PredefinedMenuItem::separator(app)?, &quit],
-    )
+// ---------------------------------------------------------------------------
+// The right-click menu: our own little window (menu.html), not a native menu,
+// so it can be one flat list with what each thing is set to on the right, and
+// even padding all round. Tapping a setting changes it right there and the
+// menu stays open; the cucumber and Quit close it. It closes when it loses
+// focus, on Escape, and (Windows) on any click outside it: in desktop mode
+// her window never takes focus, so the menu may not get it either.
+// ---------------------------------------------------------------------------
+/// One row: kind is "action", "toggle", "choice" or "sep".
+#[derive(Serialize)]
+struct MenuEntry {
+    id: &'static str,
+    kind: &'static str,
+    label: String,
+    on: bool,
+    value: String,
+    options: Vec<String>,
+    enabled: bool,
 }
 
-fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
-    match event.id().as_ref() {
-        "on_top" => set_on_top(app, !load_settings(app).always_on_top),
-        "letters" => set_letters(app, !load_settings(app).letters),
-        "autostart" => set_autostart(app, !app.autolaunch().is_enabled().unwrap_or(false)),
-        "quit" => app.exit(0),
-        id if id.starts_with("mode:") => set_mode(app, &id["mode:".len()..]),
-        id if id.starts_with("size:") => {
-            if let Ok(v) = id["size:".len()..].parse::<f64>() {
-                set_size(app, v);
-            }
+impl MenuEntry {
+    fn new(id: &'static str, kind: &'static str, label: impl Into<String>) -> Self {
+        Self { id, kind, label: label.into(), on: false, value: String::new(), options: Vec::new(), enabled: true }
+    }
+    fn toggle(id: &'static str, label: &str, on: bool) -> Self {
+        Self { on, ..Self::new(id, "toggle", label) }
+    }
+    fn choice(id: &'static str, label: &str, value: &str, options: impl Iterator<Item = &'static str>) -> Self {
+        Self { value: value.into(), options: options.map(String::from).collect(), ..Self::new(id, "choice", label) }
+    }
+    fn sep() -> Self {
+        Self::new("", "sep", "")
+    }
+}
+
+/// What the menu was opened for: still in her parcel (the first-start intro:
+/// only what makes sense before she's out, no mode, no letters, no cucumber),
+/// and no_treat (no giving her a cucumber: she's asleep, off for a letter or
+/// has one in her mouth).
+static MENU_FOR: Mutex<(bool, bool)> = Mutex::new((false, false));
+/// The menu window is on screen.
+static MENU_OPEN: AtomicBool = AtomicBool::new(false);
+/// Where it was opened (the cursor, physical px).
+static MENU_AT: Mutex<[i32; 2]> = Mutex::new([0, 0]);
+
+fn size_label(size: f64) -> &'static str {
+    SIZES.iter().find(|(value, _)| (size - value).abs() < 0.01).map_or("Custom", |(_, label)| *label)
+}
+
+fn menu_entries(app: &AppHandle) -> Vec<MenuEntry> {
+    let (intro, no_treat) = *MENU_FOR.lock().unwrap();
+    let settings = load_settings(app);
+    let out = CUCUMBER.load(Ordering::Relaxed);
+    let name = settings.name.trim();
+    let treat = if out {
+        "Put the cucumber away".to_string()
+    } else if name.is_empty() {
+        "Give her a cucumber".to_string()
+    } else {
+        format!("Give {name} a cucumber")
+    };
+    let mode_now = MODES.iter().find(|(id, _)| *id == settings.mode).map_or("", |(_, label)| *label);
+    let size_now = size_label(settings.size);
+    // (a size the dev panel set that isn't one of these is shown as it is)
+    let sizes = SIZES.iter().map(|(_, label)| *label).chain((size_now == "Custom").then_some("Custom"));
+
+    let on_top = MenuEntry::toggle("on_top", "Always on top", settings.always_on_top);
+    let size = MenuEntry::choice("size", "Size", size_now, sizes);
+    let autostart = MenuEntry::toggle("autostart", "Start with computer", app.autolaunch().is_enabled().unwrap_or(false));
+    let quit = MenuEntry::new("quit", "action", "Quit gadse");
+    if intro {
+        return vec![size, on_top, autostart, MenuEntry::sep(), quit];
+    }
+    // feeding her, then the settings (what she does first, then how she
+    // looks, then the app's own), then Quit
+    vec![
+        MenuEntry { enabled: out || !no_treat, ..MenuEntry::new("cucumber", "action", treat) },
+        MenuEntry::sep(),
+        MenuEntry::choice("mode", "Mode", mode_now, MODES.iter().map(|(_, label)| *label)),
+        MenuEntry::toggle("letters", "Bring letters", settings.letters),
+        size,
+        on_top,
+        autostart,
+        MenuEntry::sep(),
+        quit,
+    ]
+}
+
+/// The menu page (re)draws the list; open: it's about to be shown, and it
+/// answers with its size (menu_open).
+fn send_menu(app: &AppHandle, open: bool) {
+    let _ = app.emit_to("menu", "menu", serde_json::json!({ "items": menu_entries(app), "open": open }));
+}
+
+/// Called from the cat on right-click: the menu opens at the cursor.
+#[tauri::command]
+fn show_menu(app: AppHandle, intro: Option<bool>, no_treat: Option<bool>) {
+    *MENU_FOR.lock().unwrap() = (intro.unwrap_or(false), no_treat.unwrap_or(false));
+    if let Ok(c) = app.cursor_position() {
+        *MENU_AT.lock().unwrap() = [c.x.round() as i32, c.y.round() as i32];
+    }
+    send_menu(&app, true);
+}
+
+/// The page is drawn and this big (logical px, with its margin): it goes
+/// with its top left corner at the cursor (the panel's, inside the margin),
+/// or its right or bottom edge where there's no room, inside the screen.
+#[tauri::command]
+fn menu_open(app: AppHandle, w: f64, h: f64) {
+    const MARGIN: f64 = 14.0; // (menu.html: --margin)
+    let Some(window) = app.get_webview_window("menu") else { return };
+    let [cx, cy] = *MENU_AT.lock().unwrap();
+    let monitor = app.monitor_from_point(cx as f64, cy as f64).ok().flatten();
+    let scale = monitor.as_ref().map_or(1.0, |m| m.scale_factor());
+    let (w, h, m) = ((w * scale).round() as i32, (h * scale).round() as i32, (MARGIN * scale).round() as i32);
+    let mut x = cx - m;
+    let mut y = cy - m;
+    if let Some(monitor) = &monitor {
+        let a = monitor.work_area();
+        let (left, top) = (a.position.x, a.position.y);
+        let (right, bottom) = (left + a.size.width as i32, top + a.size.height as i32);
+        if x + w - m > right {
+            x = cx - w + m;
         }
-        _ => {}
+        if y + h - m > bottom {
+            y = cy - h + m;
+        }
+        x = x.clamp(left - m, (right - w + m).max(left - m));
+        y = y.clamp(top - m, (bottom - h + m).max(top - m));
+    }
+    let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+    let _ = window.set_size(tauri::PhysicalSize::new(w as u32, h as u32));
+    let _ = window.show();
+    raise(&window); // (in front of her, whatever layer she's on)
+    let _ = window.set_focus();
+    MENU_OPEN.store(true, Ordering::Relaxed);
+}
+
+#[tauri::command]
+fn menu_close(app: AppHandle) {
+    close_menu(&app);
+}
+
+fn close_menu(app: &AppHandle) {
+    if MENU_OPEN.swap(false, Ordering::Relaxed) {
+        if let Some(window) = app.get_webview_window("menu") {
+            let _ = window.hide();
+        }
+    }
+}
+
+/// A row was tapped: a tick goes on or off, a choice goes on to the next one
+/// (and round again), and the menu shows it; the cucumber and Quit close it.
+#[tauri::command]
+fn menu_pick(app: AppHandle, id: String) {
+    let settings = load_settings(&app);
+    match id.as_str() {
+        "cucumber" => {
+            close_menu(&app);
+            let (_, no_treat) = *MENU_FOR.lock().unwrap();
+            let out = CUCUMBER.load(Ordering::Relaxed);
+            if out || !no_treat {
+                set_cucumber(&app, !out);
+            }
+            return;
+        }
+        "quit" => {
+            close_menu(&app);
+            app.exit(0);
+            return;
+        }
+        "on_top" => set_on_top(&app, !settings.always_on_top),
+        "letters" => set_letters(&app, !settings.letters),
+        "autostart" => set_autostart(&app, !app.autolaunch().is_enabled().unwrap_or(false)),
+        "mode" => {
+            let i = MODES.iter().position(|(id, _)| *id == settings.mode).map_or(0, |i| i + 1);
+            set_mode(&app, MODES[i % MODES.len()].0);
+        }
+        "size" => {
+            let i = SIZES.iter().position(|(v, _)| (settings.size - v).abs() < 0.01).map_or(0, |i| i + 1);
+            set_size(&app, SIZES[i % SIZES.len()].0);
+        }
+        _ => return,
     }
     let _ = app.emit("settings-changed", ());
+    send_menu(&app, false);
+    // (switching "Always on top" puts her window back on the top layer, in
+    // front of the menu and the cucumber: they go back in front of her)
+    for label in ["menu", "cucumber"] {
+        if let Some(window) = app.get_webview_window(label) {
+            raise(&window);
+        }
+    }
 }
 
-/// Called from the cat on right-click: shows the settings menu at the cursor.
-/// The menu is rebuilt each time so it always shows the current state.
-#[tauri::command]
-fn show_menu(app: AppHandle, window: WebviewWindow, intro: Option<bool>) -> Result<(), String> {
-    let menu = build_menu(&app, intro.unwrap_or(false)).map_err(|e| e.to_string())?;
-    window.popup_menu(&menu).map_err(|e| e.to_string())
+/// Puts a window of ours that's always on top back in front of the others.
+#[cfg(windows)]
+fn raise(window: &WebviewWindow) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE};
+    let Ok(hwnd) = window.hwnd() else { return };
+    unsafe {
+        SetWindowPos(hwnd.0 as _, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
 }
+
+#[cfg(not(windows))]
+fn raise(window: &WebviewWindow) {
+    let _ = window.set_always_on_top(false);
+    let _ = window.set_always_on_top(true);
+}
+
+/// Windows: a click anywhere outside the open menu closes it (watch_cursor
+/// asks every tick). pressed: whether a mouse button was down last time, so
+/// only a new press counts (not the one that opened it).
+#[cfg(windows)]
+fn menu_click_outside(app: &AppHandle, cursor: [i32; 2], pressed: &mut bool) {
+    use windows_sys::Win32::{
+        Foundation::RECT,
+        UI::{
+            Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON},
+            WindowsAndMessaging::GetWindowRect,
+        },
+    };
+    let down = unsafe { [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].iter().any(|&k| GetAsyncKeyState(k as i32) as u16 & 0x8000 != 0) };
+    let new_press = down && !*pressed;
+    *pressed = down;
+    if !new_press || !MENU_OPEN.load(Ordering::Relaxed) {
+        return;
+    }
+    let Some(window) = app.get_webview_window("menu") else { return };
+    let Ok(hwnd) = window.hwnd() else { return };
+    let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    if unsafe { GetWindowRect(hwnd.0 as _, &mut r) } == 0 {
+        return;
+    }
+    if cursor[0] < r.left || cursor[0] >= r.right || cursor[1] < r.top || cursor[1] >= r.bottom {
+        close_menu(app);
+    }
+}
+
+#[cfg(not(windows))]
+fn menu_click_outside(_app: &AppHandle, _cursor: [i32; 2], _pressed: &mut bool) {}
 
 // ---------------------------------------------------------------------------
 // Dev mode: start with `--dev` (or GADSE_DEV=1) to get a dev panel window with
@@ -404,15 +586,76 @@ fn surfaces() -> Vec<[i32; 3]> {
 
 // ---------------------------------------------------------------------------
 // The cursor: her window is click-through but for the cat herself, so the page
-// has to know when the cursor is over it (and, following the mouse, where it
+// has to know when the cursor is over it (and, with the cucumber out, where it
 // is anywhere). Watching it here costs next to nothing; the page only hears
 // about it ("cursor": [x, y], physical px) when it matters: at once while the
-// cursor is in her window (or she follows it) and something has moved, a few
-// times a second while all is still (she changes shape under a resting
+// cursor is in her window (or the cucumber is out) and something has moved, a
+// few times a second while all is still (she changes shape under a resting
 // cursor), and just now and then while it's somewhere else.
 // ---------------------------------------------------------------------------
-/// Whether she follows the mouse (the mode): then she's told where it is all the time.
-static FOLLOWING: AtomicBool = AtomicBool::new(false);
+/// Whether the cucumber is out (on the cursor): then she follows it, and she's
+/// told where it is all the time.
+static CUCUMBER: AtomicBool = AtomicBool::new(false);
+
+/// Out or away: the page hears about it ("cucumber": bool); the watch_cursor
+/// thread puts its window on the cursor. Away, it's parked far off the screen.
+fn set_cucumber(app: &AppHandle, out: bool) {
+    CUCUMBER.store(out, Ordering::Relaxed);
+    if !out {
+        if let Some(window) = app.get_webview_window("cucumber") {
+            place_cucumber(&window, [-20000, -20000]);
+        }
+    }
+    let _ = app.emit_to("main", "cucumber", out);
+}
+
+/// Called from the page: she ate it, or it's put away (she fell asleep, ...).
+#[tauri::command]
+fn cucumber(app: AppHandle, out: bool) {
+    set_cucumber(&app, out);
+}
+
+/// The cucumber's window is CUCUMBER_SIZE logical px square; the cursor's tip
+/// is at CUCUMBER_TIP in it (so the piece sits just above and left of the tip,
+/// the arrow pointing into it). Must match cucumber.html / tauri.conf.json.
+const CUCUMBER_TIP: [f64; 2] = [42.0, 40.0];
+
+/// Moves the cucumber's window there (physical px), keeping it above everything,
+/// her window too (clicking her brings hers to the front).
+#[cfg(windows)]
+fn place_cucumber(window: &WebviewWindow, at: [i32; 2]) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOSIZE};
+    let Ok(hwnd) = window.hwnd() else { return };
+    unsafe {
+        SetWindowPos(hwnd.0 as _, HWND_TOPMOST, at[0], at[1], 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+}
+
+/// Windows: whether it's her window under the cursor (and not some other
+/// window in front of her there). Ours that let clicks through (the
+/// cucumber, the marks) don't count.
+#[cfg(windows)]
+fn hers_at(window: &WebviewWindow, cursor: [i32; 2]) -> bool {
+    use windows_sys::Win32::{
+        Foundation::POINT,
+        UI::WindowsAndMessaging::{GetAncestor, WindowFromPoint, GA_ROOT},
+    };
+    let Ok(hwnd) = window.hwnd() else { return true };
+    unsafe {
+        let at = WindowFromPoint(POINT { x: cursor[0], y: cursor[1] });
+        !at.is_null() && GetAncestor(at, GA_ROOT) == hwnd.0 as _
+    }
+}
+
+#[cfg(not(windows))]
+fn hers_at(_window: &WebviewWindow, _cursor: [i32; 2]) -> bool {
+    true
+}
+
+#[cfg(not(windows))]
+fn place_cucumber(window: &WebviewWindow, at: [i32; 2]) {
+    let _ = window.set_position(tauri::PhysicalPosition::new(at[0], at[1]));
+}
 
 /// Where the cursor is, and her window: [left, top, right, bottom] (physical px).
 #[cfg(windows)]
@@ -440,21 +683,48 @@ fn cursor_and_window(app: &AppHandle, window: &WebviewWindow) -> Option<([i32; 2
 
 fn watch_cursor(app: AppHandle) {
     const TICK: Duration = Duration::from_millis(33);
+    const TICK_CUCUMBER: Duration = Duration::from_millis(15); // (it keeps up with the cursor)
     const STILL: u32 = 8; // ticks between two reports while nothing moves
     const AWAY: u32 = 30; // ... while the cursor is somewhere else
     let Some(window) = app.get_webview_window("main") else { return };
+    let treat = app.get_webview_window("cucumber");
     std::thread::spawn(move || {
         let mut last = None;
         let mut was_inside = false;
         let mut since = AWAY;
+        let mut placed: Option<[i32; 2]> = None; // where the cucumber's window is (None: away)
+        let mut scale = 1.0;
+        let mut pressed = false; // (a mouse button was down, see menu_click_outside)
         loop {
-            std::thread::sleep(TICK);
+            let quick = CUCUMBER.load(Ordering::Relaxed) || MENU_OPEN.load(Ordering::Relaxed);
+            std::thread::sleep(if quick { TICK_CUCUMBER } else { TICK });
+            let out = CUCUMBER.load(Ordering::Relaxed);
             let Some((cursor, rect)) = cursor_and_window(&app, &window) else { continue };
+            menu_click_outside(&app, cursor, &mut pressed);
+            // the cucumber stays on the cursor; put away, it's parked (here too,
+            // in case it was put back on the cursor just as it was put away)
+            if let Some(treat) = &treat {
+                if out {
+                    if placed.is_none() {
+                        scale = treat.scale_factor().unwrap_or(1.0);
+                    }
+                    let at = [
+                        cursor[0] - (CUCUMBER_TIP[0] * scale).round() as i32,
+                        cursor[1] - (CUCUMBER_TIP[1] * scale).round() as i32,
+                    ];
+                    if placed != Some(at) {
+                        place_cucumber(treat, at);
+                        placed = Some(at);
+                    }
+                } else if placed.take().is_some() {
+                    place_cucumber(treat, [-20000, -20000]);
+                }
+            }
             let inside = cursor[0] >= rect[0] && cursor[0] < rect[2] && cursor[1] >= rect[1] && cursor[1] < rect[3];
             let moved = last != Some((cursor, rect));
             last = Some((cursor, rect));
             since += 1;
-            let every = match (inside || FOLLOWING.load(Ordering::Relaxed), moved) {
+            let every = match (inside || out, moved) {
                 (true, true) => 1,
                 (true, false) => STILL,
                 (false, _) => AWAY,
@@ -462,7 +732,9 @@ fn watch_cursor(app: AppHandle) {
             // (leaving her window: said at once, so it lets go of the mouse)
             if since >= every || inside != was_inside {
                 since = 0;
-                let _ = app.emit_to("main", "cursor", cursor);
+                // (with the cucumber out: whether she's really there to be fed)
+                let seen = !out || hers_at(&window, cursor);
+                let _ = app.emit_to("main", "cursor", [cursor[0], cursor[1], seen as i32]);
             }
             was_inside = inside;
         }
@@ -481,8 +753,9 @@ fn main() {
             let _ = app.emit("reset-position", ());
         }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
-        .invoke_handler(tauri::generate_handler![show_menu, is_dev, get_settings, set_setting, surfaces, quit])
-        .on_menu_event(handle_menu_event)
+        .invoke_handler(tauri::generate_handler![
+            show_menu, menu_open, menu_pick, menu_close, is_dev, get_settings, set_setting, surfaces, cucumber, quit
+        ])
         .setup(|app| {
             // macOS: no Dock icon, the cat is the whole app (unless the dev panel is open).
             #[cfg(target_os = "macos")]
@@ -493,7 +766,19 @@ fn main() {
             let handle = app.handle().clone();
             let settings = load_settings(&handle);
             apply_layer(&handle, on_top(&settings));
-            FOLLOWING.store(settings.mode == "follow", Ordering::Relaxed);
+            // the cucumber on the cursor never takes a click
+            if let Some(treat) = app.get_webview_window("cucumber") {
+                let _ = treat.set_ignore_cursor_events(true);
+            }
+            // the menu closes when it loses focus
+            if let Some(menu) = app.get_webview_window("menu") {
+                let handle = handle.clone();
+                menu.on_window_event(move |event| {
+                    if let tauri::WindowEvent::Focused(false) = event {
+                        close_menu(&handle);
+                    }
+                });
+            }
             init_autostart(&handle);
             watch_cursor(handle.clone());
 
@@ -536,12 +821,13 @@ mod tests {
         assert_eq!(read_settings(None).mode, "wander");
         assert_eq!(mode("{}"), "wander");
         assert_eq!(mode(r#"{"mode":"stay"}"#), "stay");
-        assert_eq!(mode(r#"{"mode":"follow"}"#), "follow");
+        // "Follow the mouse" is gone (she follows the cucumber now)
+        assert_eq!(mode(r#"{"mode":"follow"}"#), "wander");
         assert_eq!(mode(r#"{"mode":"nonsense"}"#), "wander");
         // from before there were modes
         assert_eq!(mode(r#"{"roam":true}"#), "wander");
         assert_eq!(mode(r#"{"roam":false}"#), "stay");
-        assert_eq!(mode(r#"{"roam":false,"follow":true}"#), "follow");
+        assert_eq!(mode(r#"{"roam":false,"follow":true}"#), "stay");
         // a chosen mode wins over the old switches, which aren't written any more
         assert_eq!(mode(r#"{"mode":"stay","roam":true,"follow":true}"#), "stay");
         let json = serde_json::to_string(&read_settings(Some(r#"{"roam":false}"#))).unwrap();

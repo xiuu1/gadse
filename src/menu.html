@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>gadse – menu</title>
+    <style>
+      /* Her right-click menu: one flat list, the name on the left and what
+         it's set to on the right (a tick box, or the choice). Tapping a
+         setting changes it right there (ticks on and off, a choice goes on
+         to the next one) and the menu stays open; the cucumber and Quit do
+         their thing and close it. Every row has the same padding.
+         The window is transparent and MARGIN px bigger than the panel on
+         every side, for its shadow (see main.rs: menu_open). */
+      :root {
+        --margin: 14px;
+        --paper: #fffaf2;
+        --ink: #161413;
+        --muted: #8a8079;
+        --line: rgba(22, 20, 19, 0.09);
+        --hover: #f2eadf;
+        --press: #eadfd1;
+        --tick: #fffaf2;
+        --shadow: 0 8px 24px rgba(22, 20, 19, 0.22), 0 1px 3px rgba(22, 20, 19, 0.12);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --paper: #232020;
+          --ink: #f3efe8;
+          --muted: #a39b94;
+          --line: rgba(243, 239, 232, 0.1);
+          --hover: #322e2d;
+          --press: #3b3635;
+          --tick: #232020;
+          --shadow: 0 8px 24px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
+        }
+      }
+      html, body {
+        margin: 0;
+        background: transparent;
+        overflow: hidden;
+        user-select: none;
+        -webkit-user-select: none;
+        cursor: default;
+      }
+      body { padding: var(--margin); width: max-content; }
+      #menu {
+        display: grid;
+        grid-template-columns: max-content max-content;
+        width: max-content;
+        min-width: 196px;
+        padding: 5px;
+        box-sizing: border-box;
+        background: var(--paper);
+        color: var(--ink);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        box-shadow: var(--shadow);
+        font: 13px/18px "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+      }
+      .item {
+        grid-column: 1 / -1;
+        display: grid;
+        grid-template-columns: subgrid;
+        align-items: center;
+        column-gap: 28px;
+        margin: 0;
+        padding: 7px 12px;
+        border: 0;
+        border-radius: 8px;
+        background: none;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        outline: none;
+      }
+      .item:not(:disabled):hover, .item:focus-visible { background: var(--hover); }
+      .item:not(:disabled):active { background: var(--press); }
+      .item:disabled { color: var(--muted); opacity: 0.55; }
+      .item.action .label { grid-column: 1 / -1; }
+      .value { justify-self: end; display: grid; color: var(--muted); }
+      /* a choice keeps the width of its longest option, so nothing jumps */
+      .value > span { grid-area: 1 / 1; text-align: right; }
+      .value > span:not(.now) { visibility: hidden; }
+      .check {
+        justify-self: end;
+        width: 16px;
+        height: 16px;
+        box-sizing: border-box;
+        border: 1.5px solid var(--muted);
+        border-radius: 5px;
+        display: grid;
+        place-items: center;
+      }
+      .check svg { width: 10px; height: 10px; visibility: hidden; }
+      .check.on { background: var(--ink); border-color: var(--ink); }
+      .check.on svg { visibility: visible; }
+      .check path { fill: none; stroke: var(--tick); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+      .sep { grid-column: 1 / -1; height: 1px; margin: 5px 12px; background: var(--line); }
+    </style>
+  </head>
+  <body>
+    <div id="menu" role="menu"></div>
+    <script>
+      const T = window.__TAURI__;
+      const menu = document.getElementById("menu");
+      const MARGIN = 14; // (--margin)
+      const invoke = (cmd, args) => T.core.invoke(cmd, args).catch(() => {});
+      const el = (tag, cls, text) => {
+        const e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (text != null) e.textContent = text;
+        return e;
+      };
+      const TICK = '<svg viewBox="0 0 10 10"><path d="M1.6 5.3 4 7.6 8.4 2.6" /></svg>';
+
+      // items: [{ id, kind: "action" | "toggle" | "choice" | "sep", label, on, value, options, enabled }]
+      function render(items) {
+        const focused = document.activeElement && document.activeElement.dataset.id;
+        menu.textContent = "";
+        for (const it of items) {
+          if (it.kind === "sep") {
+            menu.appendChild(el("div", "sep"));
+            continue;
+          }
+          const b = el("button", `item ${it.kind}`);
+          b.dataset.id = it.id;
+          b.disabled = !it.enabled;
+          b.setAttribute("role", it.kind === "toggle" ? "menuitemcheckbox" : "menuitem");
+          b.appendChild(el("span", "label", it.label));
+          if (it.kind === "toggle") {
+            b.setAttribute("aria-checked", String(it.on));
+            const c = el("span", `check${it.on ? " on" : ""}`);
+            c.innerHTML = TICK;
+            b.appendChild(c);
+          } else if (it.kind === "choice") {
+            const v = el("span", "value");
+            for (const o of it.options) v.appendChild(el("span", o === it.value ? "now" : "", o));
+            b.appendChild(v);
+          }
+          b.addEventListener("click", () => invoke("menu_pick", { id: it.id }));
+          menu.appendChild(b);
+          if (it.id === focused) b.focus();
+        }
+      }
+
+      // open: it's about to be shown, so it says how big it is (logical px)
+      T.event.listen("menu", ({ payload }) => {
+        render(payload.items);
+        if (!payload.open) return;
+        document.activeElement && document.activeElement.blur();
+        const r = menu.getBoundingClientRect();
+        invoke("menu_open", { w: Math.ceil(r.width) + 2 * MARGIN, h: Math.ceil(r.height) + 2 * MARGIN });
+      });
+
+      // the keyboard: up and down, Enter or Space to pick, Escape to close
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") return void invoke("menu_close");
+        if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+        e.preventDefault();
+        const all = [...menu.querySelectorAll(".item:not(:disabled)")];
+        const i = all.indexOf(document.activeElement);
+        const next = e.key === "ArrowDown" ? (i + 1) % all.length : (i <= 0 ? all.length : i) - 1;
+        all[next].focus();
+      });
+      // the empty margin around it (its shadow) is outside it
+      document.addEventListener("pointerdown", (e) => { if (!menu.contains(e.target)) invoke("menu_close"); });
+      document.addEventListener("contextmenu", (e) => e.preventDefault());
+    </script>
+  </body>
+</html>

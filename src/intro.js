@@ -16,6 +16,7 @@
 //   focus(): give the window the keyboard (for the name field)
 //   menu(): the right-click menu; save(name): she has a name, the intro counts
 //   as done; done(): she's out and on her own (the bubble still fades)
+//   named: the name she already has (the dev skip past naming keeps it)
 (function () {
   const NS = "http://www.w3.org/2000/svg";
   const GROUND = 247; // where her feet touch down (stage px)
@@ -247,7 +248,7 @@
     return s;
   }
 
-  function create({ stage, svg, cat, focus, menu, save, done }) {
+  function create({ stage, svg, cat, focus, menu, save, done, named = "" }) {
     const back = layer("intro-back", 0);
     const front = layer("intro-front", 2);
     const bubble = document.createElement("div");
@@ -676,7 +677,8 @@
       });
     }
 
-    // dev: straight to a step, as if tapped up to there (the name: "Bean")
+    // dev: straight to a step, as if tapped up to there (the name: the one
+    // she has, or "Gadse" before she has one)
     function skipTo(n) {
       if (n >= 1 && n !== 2) say(TEXT.mail, box.top - 12, box.mid);
       if (n === 2) hush();
@@ -691,7 +693,7 @@
       if (n === 4) say(TEXT.friend, overHead());
       if (n === 5) ask();
       if (n >= 6) {
-        name = "Bean";
+        name = named || "Gadse";
         say(TEXT.great, overHead());
       }
       step = Math.min(n, 6);

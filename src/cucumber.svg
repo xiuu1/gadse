@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- One slice of cucumber, held on the cursor (its tip is at 42,40, at the
+       slice's lower right: the arrow points into it). Flat soft shapes, no
+       outline: tipped a little toward us, so its cut face is a round oval
+       with a sliver of its thickness showing below. Dark green skin all
+       round, pale flesh, and the seeds in three soft lobes in the middle. -->
+  <g transform="rotate(-18 30 30)">
+    <!-- its thickness: the skin's edge, a touch below the face -->
+    <ellipse cx="30" cy="32.6" rx="14" ry="12" fill="#2f5e2b" />
+    <!-- the skin around the face -->
+    <ellipse cx="30" cy="30" rx="14" ry="12" fill="#3f7a37" />
+    <!-- the flesh, pale toward the middle -->
+    <ellipse cx="30" cy="30" rx="12.4" ry="10.5" fill="#cfe6a4" />
+    <ellipse cx="30" cy="30" rx="10.6" ry="8.9" fill="#dcefb9" />
+    <!-- the seed bed: three soft lobes -->
+    <g fill="#c4df93">
+      <ellipse cx="30" cy="26.2" rx="2.6" ry="3.4" />
+      <ellipse cx="26.5" cy="32" rx="3.1" ry="2.7" transform="rotate(-30 26.5 32)" />
+      <ellipse cx="33.5" cy="32" rx="3.1" ry="2.7" transform="rotate(30 33.5 32)" />
+    </g>
+    <!-- the seeds -->
+    <g fill="#f5f8e6">
+      <ellipse cx="29.2" cy="25.6" rx="0.7" ry="1.2" transform="rotate(12 29.2 25.6)" />
+      <ellipse cx="30.9" cy="26.8" rx="0.7" ry="1.2" transform="rotate(-12 30.9 26.8)" />
+      <ellipse cx="25.6" cy="31.4" rx="0.7" ry="1.2" transform="rotate(-62 25.6 31.4)" />
+      <ellipse cx="27.6" cy="33.1" rx="0.7" ry="1.2" transform="rotate(-58 27.6 33.1)" />
+      <ellipse cx="34.4" cy="31.4" rx="0.7" ry="1.2" transform="rotate(62 34.4 31.4)" />
+      <ellipse cx="32.4" cy="33.1" rx="0.7" ry="1.2" transform="rotate(58 32.4 33.1)" />
+    </g>
+  </g>
+</svg>

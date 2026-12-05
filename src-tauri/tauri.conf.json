@@ -44,6 +44,42 @@
         "alwaysOnTop": true,
         "visible": true,
         "focus": false
+      },
+      {
+        "label": "menu",
+        "url": "menu.html",
+        "title": "gadse",
+        "width": 240,
+        "height": 300,
+        "transparent": true,
+        "decorations": false,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "skipTaskbar": true,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "visible": false,
+        "focus": false
+      },
+      {
+        "label": "cucumber",
+        "url": "cucumber.html",
+        "title": "gadse cucumber",
+        "width": 64,
+        "height": 64,
+        "x": -20000,
+        "y": -20000,
+        "transparent": true,
+        "decorations": false,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "skipTaskbar": true,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "visible": true,
+        "focus": false
       }
     ],
     "security": {

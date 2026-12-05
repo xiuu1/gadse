@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Permissions for the cat window",
-  "windows": ["main", "dev", "marks"],
+  "windows": ["main", "dev", "marks", "menu"],
   "permissions": [
     "core:default",
     "core:window:allow-set-position",
