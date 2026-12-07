@@ -102,7 +102,7 @@ body {
 .cat .puff { fill: #ebe8e2; }
 
 /* ---------------------------------------------------------------------------
-   First-start intro (intro.js): the parcel she arrives in, and a speech bubble
+   First-start intro (intro.js): the parcel she arrives in, and what she says
    --------------------------------------------------------------------------- */
 .intro-box { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; transform-origin: 120px 247px; }
 .intro-box .intro-hit, .intro-box .intro-hit * { pointer-events: visiblePainted; cursor: grab; }
@@ -125,7 +125,12 @@ body {
   100% { transform: scale(0.55, 0.35); opacity: 0; }
 }
 
-.intro-bubble {
+/* what the intro says: no bubble, just quiet chalk capitals floating over
+   her (or the box): thin, semi-condensed, widely spaced, with a tight ink
+   edge and a soft ink shadow so they still read on any desktop. It writes
+   itself in letter by letter, each one rising out of a blur, and when it's
+   done it drifts up and dissolves. */
+.intro-say {
   position: absolute;
   left: 120px;
   bottom: 144px;
@@ -133,49 +138,57 @@ body {
   box-sizing: border-box;
   width: max-content;
   max-width: calc(236px * var(--k, 1));
-  padding: 0.47em 0.76em 0.53em;
-  border-radius: 0.94em;
-  background: #f6f2e9;
-  color: var(--ink);
-  box-shadow: 0 0 0 2px #fffaf2, 0 3px 0 rgba(0, 0, 0, 0.18);
-  font-family: "Ink Free", "Segoe Print", "Bradley Hand", "Chalkboard SE", "Comic Sans MS", cursive;
-  font-size: calc(17px * var(--k, 1));
-  line-height: 1.25;
+  /* (the spacing also trails the last letter: as much again on the left
+     keeps the line centred) */
+  padding: 0.2em 0.4em 0.2em calc(0.4em + 0.22em);
+  color: #f6f2e9;
+  font-family: Bahnschrift, "Segoe UI", system-ui, sans-serif;
+  font-weight: 300;
+  font-stretch: semi-condensed;
+  font-size: calc(14px * var(--k, 1));
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  line-height: 1.5;
   text-align: center;
+  text-shadow:
+    0 0 1px rgba(22, 20, 19, 0.9),
+    0 1px 3px rgba(22, 20, 19, 0.6),
+    0 0 10px rgba(22, 20, 19, 0.3);
   transform: translateX(-50%);
-  transform-origin: 50% 100%;
   opacity: 0;
   pointer-events: none;
   cursor: pointer;
 }
-.intro-bubble.intro-hit.pop { pointer-events: auto; }
-/* the little tail pointing down at her */
-.intro-bubble::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: -0.41em;
-  width: 0.82em;
-  height: 0.82em;
-  margin-left: -0.41em;
-  background: #f6f2e9;
-  border-radius: 0 0 0.24em 0;
-  transform: rotate(45deg);
+.intro-say.intro-hit.pop { pointer-events: auto; }
+.intro-say .ch { display: inline-block; white-space: pre; }
+.intro-say.pop { opacity: 1; }
+.intro-say.pop .ch { animation: introletter 0.5s cubic-bezier(0.2, 0.7, 0.3, 1) both; animation-delay: calc(var(--i) * 32ms); }
+.intro-say.pop .intro-form { animation: introletter 0.5s cubic-bezier(0.2, 0.7, 0.3, 1) both; animation-delay: calc(var(--i) * 32ms); }
+.intro-say.gone { opacity: 0; animation: introhush 0.6s ease-in; }
+@keyframes introletter {
+  0% { opacity: 0; transform: translateY(0.35em); filter: blur(3px); }
+  100% { opacity: 1; transform: none; filter: none; }
 }
-.intro-bubble.pop { opacity: 1; animation: introsay 0.36s cubic-bezier(0.3, 1.5, 0.5, 1); }
-.intro-bubble.gone { opacity: 0; animation: introhush 0.25s ease-in; }
-@keyframes introsay { 0% { opacity: 0; transform: translateX(-50%) scale(0.6); } 100% { opacity: 1; transform: translateX(-50%); } }
-@keyframes introhush { 0% { opacity: 1; transform: translateX(-50%); } 100% { opacity: 0; transform: translateX(-50%) translateY(4px) scale(0.85); } }
+@keyframes introhush {
+  0% { opacity: 1; transform: translateX(-50%); filter: none; }
+  100% { opacity: 0; transform: translateX(-50%) translateY(-6px); filter: blur(3px); }
+}
 
-.intro-form { display: flex; gap: 0.35em; justify-content: center; align-items: center; margin-top: 0.35em; }
+.intro-form { display: flex; gap: 0.6em; justify-content: center; align-items: center; margin-top: 0.35em; }
 .intro-form input {
   width: 7em;
   padding: 0.06em 0.24em;
+  text-indent: 0.22em; /* (its letter spacing trails too) */
   border: none;
-  border-bottom: 2px dashed rgba(22, 20, 19, 0.55);
+  border-bottom: 1px solid #f6f2e9;
+  box-shadow: 0 1px 0 rgba(22, 20, 19, 0.7);
   background: transparent;
-  color: var(--ink);
+  color: #f6f2e9;
+  caret-color: var(--pink);
   font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-shadow: inherit;
   text-align: center;
   outline: none;
   cursor: text;
@@ -185,18 +198,43 @@ body {
 .intro-form input.nope { animation: intronope 0.3s; }
 @keyframes intronope { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
 .intro-form button {
-  padding: 0.12em 0.6em 0.18em;
-  border: none;
-  border-radius: 0.6em;
-  background: var(--ink);
+  /* a thin chalk frame, quiet like the words */
+  padding: 0.14em 0.5em 0.14em calc(0.5em + 0.22em);
+  border: 1px solid #f6f2e9;
+  border-radius: 2px;
+  background: transparent;
   color: #f6f2e9;
+  box-shadow: 0 0 0 1px rgba(22, 20, 19, 0.35), 0 1px 4px rgba(22, 20, 19, 0.35), inset 0 0 0 1px rgba(22, 20, 19, 0.2);
   font: inherit;
-  font-size: 0.88em;
+  font-size: 0.86em;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-shadow: inherit;
   cursor: pointer;
 }
-/* "ok" is always there, but faded (and won't take it) while there's no name;
-   once there is one it perks up */
-.intro-form button { opacity: 0.3; cursor: not-allowed; transition: opacity 0.2s; }
-.intro-form.named button { opacity: 1; cursor: pointer; animation: introok 0.25s cubic-bezier(0.3, 1.6, 0.5, 1); }
+/* "ok" isn't there while there's no name: the field sits alone in the
+   middle. Once something is written it grows in beside it, the field
+   gliding over to make room (and it goes again if the name is wiped) */
+.intro-form button {
+  max-width: 0;
+  white-space: nowrap;
+  margin-left: -0.45em;
+  padding-left: 0;
+  padding-right: 0;
+  overflow: hidden;
+  opacity: 0;
+  transform: scale(0.6);
+  pointer-events: none;
+  transition: max-width 0.3s cubic-bezier(0.3, 0.8, 0.3, 1), margin-left 0.3s cubic-bezier(0.3, 0.8, 0.3, 1), padding 0.3s cubic-bezier(0.3, 0.8, 0.3, 1), opacity 0.2s, transform 0.3s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.intro-form.named button {
+  max-width: 3em;
+  margin-left: 0;
+  padding-left: calc(0.5em + 0.22em);
+  padding-right: 0.5em;
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  transition-delay: 0s, 0s, 0s, 0.08s, 0.08s;
+}
 .intro-form button.nope { animation: intronope 0.3s; }
-@keyframes introok { 0% { transform: scale(0.8); } 100% { transform: none; } }

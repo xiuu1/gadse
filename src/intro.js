@@ -15,7 +15,7 @@
 //   intro.skipTo(n)    dev: straight to step n; intro.cleanup(): throw it away
 //   focus(): give the window the keyboard (for the name field)
 //   menu(): the right-click menu; save(name): she has a name, the intro counts
-//   as done; done(): she's out and on her own (the bubble still fades)
+//   as done; done(): she's out and on her own (her last words still fade)
 //   named: the name she already has (the dev skip past naming keeps it)
 (function () {
   const NS = "http://www.w3.org/2000/svg";
@@ -26,8 +26,8 @@
   const TEXT = {
     mail: "mail for u",
     friend: "a new friend",
-    ask: "they need a name",
-    great: (name) => `${name} loves it`,
+    ask: "give them a name",
+    great: (name) => `perfect match`,
     care: (name) => `promise to take good care of ${name} ♡`,
   };
 
@@ -252,7 +252,7 @@
     const back = layer("intro-back", 0);
     const front = layer("intro-front", 2);
     const bubble = document.createElement("div");
-    bubble.className = "intro-bubble intro-hit";
+    bubble.className = "intro-say intro-hit";
     stage.insertBefore(back, svg);
     stage.appendChild(front);
     stage.appendChild(bubble);
@@ -338,18 +338,42 @@
     place();
     cat.setState("sit", { lookY: -2 });
 
-    // the speech bubble: above the box, or above her head once she's out
+    // what she says (no bubble, just lettering): above the box, or above her
+    // head once she's out
     let bubbleOn = false;
-    // the bubble doesn't shrink with her all the way, so it stays readable
+    // the lettering doesn't shrink with her all the way, so it stays readable
     function fit() {
       const s = stage.getBoundingClientRect().width / 240 || 1;
       bubble.style.setProperty("--k", Math.max(1, 0.8 / s));
     }
 
-    // above: how high its tip is (stage px); x: over where (default: over her)
+    // the text, letter by letter (each word kept whole on its line), so the
+    // letters can write themselves in one after another; from: the first
+    // letter's place in that order
+    function letters(el, text, from = 0) {
+      let i = from;
+      text.split(/(\s+)/).forEach((part) => {
+        if (!part) return;
+        if (/^\s/.test(part)) return el.append(part);
+        const word = document.createElement("span");
+        word.style.whiteSpace = "nowrap";
+        for (const c of part) {
+          const ch = document.createElement("span");
+          ch.className = "ch";
+          ch.textContent = c;
+          ch.style.setProperty("--i", i++);
+          word.appendChild(ch);
+        }
+        el.appendChild(word);
+      });
+      return i;
+    }
+
+    // above: how high its bottom is (stage px); x: over where (default: over her)
     function say(text, above, x = sayX()) {
       fit();
-      bubble.textContent = text;
+      bubble.textContent = "";
+      letters(bubble, text);
       bubble.style.bottom = `${256 - above}px`;
       bubble.style.left = `${x}px`;
       bubble.classList.remove("gone");
@@ -404,41 +428,54 @@
 
     function pet(side) {
       cat.setState("sit-petted", { tilt: 10 * side });
-      cat.bump(0.6);
-      cat.heart(side);
-      cat.heart(side, 0.22);
+      cat.bump(0.6); // (no hearts in the intro: she's still getting to know you)
       setTimeout(() => { if (step >= 4 && step <= 6 && !busy) cat.setState("sit", peekFace); }, 1900);
     }
 
     // the name field
+    const MIN_NAME = 2; // letters
     let name = "";
     function ask() {
       bubble.textContent = "";
       const q = document.createElement("div");
-      q.textContent = TEXT.ask;
+      const n = letters(q, TEXT.ask);
       const form = document.createElement("form");
       form.className = "intro-form";
+      form.style.setProperty("--i", n); // (it comes in after the question)
       const input = document.createElement("input");
-      input.maxLength = 16;
       input.spellcheck = false;
       input.autocomplete = "off";
       const ok = document.createElement("button");
       ok.type = "submit";
       ok.textContent = "ok";
       form.append(input, ok);
-      // a name is only lowercase letters a–z: capitals come out small, and
-      // anything else (spaces, digits, accents, emoji) just doesn't go in
+      // a name is only capital letters A–Z: small letters come out big, and
+      // anything else (spaces, digits, accents, emoji) just doesn't go in;
+      // and only as much as fits on its line: a letter past its end doesn't
+      // go in either (a paste goes in as far as it fits)
       input.autocapitalize = "none";
+      let kept = "";
+      const overflows = () => input.scrollWidth > input.clientWidth;
       input.addEventListener("input", () => {
-        const v = input.value, clean = v.toLowerCase().replace(/[^a-z]/g, "");
+        const v = input.value;
+        let clean = v.toUpperCase().replace(/[^A-Z]/g, "");
+        // (the caret stays where it was, minus what was dropped before it)
+        let at = v.slice(0, input.selectionStart ?? v.length).toUpperCase().replace(/[^A-Z]/g, "").length;
         if (clean !== v) {
-          // (the caret stays where it was, minus what was dropped before it)
-          const at = v.slice(0, input.selectionStart ?? v.length).toLowerCase().replace(/[^a-z]/g, "").length;
           input.value = clean;
           input.setSelectionRange(at, at);
         }
-        // "ok" is always there, but faded while there's no name to confirm
-        form.classList.toggle("named", !!clean);
+        // too long for the line: what just went in is taken back from the
+        // caret, one letter at a time, until it fits
+        while (overflows() && clean.length > kept.length && at > 0) {
+          clean = clean.slice(0, at - 1) + clean.slice(at);
+          at--;
+          input.value = clean;
+          input.setSelectionRange(at, at);
+        }
+        kept = clean;
+        // "ok" only comes in once there's a name to confirm (two letters at least)
+        form.classList.toggle("named", clean.length >= MIN_NAME);
       });
       bubble.append(q, form);
       fit();
@@ -451,9 +488,9 @@
       form.addEventListener("submit", (e) => {
         e.preventDefault();
         const v = input.value.trim();
-        if (!v) {
-          // no name, no go: the field and "ok" shake their heads
-          for (const n of [input, ok]) {
+        if (v.length < MIN_NAME) {
+          // no name (or just one letter), no go: the field shakes its head
+          for (const n of [input]) {
             n.classList.remove("nope");
             void n.offsetWidth;
             n.classList.add("nope");
@@ -548,7 +585,8 @@
       let eyeNow = eye0;
       cat.setPace(0);
       cat.setFacing(1, slope);
-      cat.setState("walk-run", { leap: 1, lookY: 1.5, earL: 10, earR: 12, tailBase: 7, tailCurl: 0, bounce: 0 }, true);
+      const runFace = { lookY: 1.5, earL: 10, earR: 12, tailBase: 7, tailCurl: 0, bounce: 0 };
+      cat.setState("walk-run", { ...runFace, leap: 1 }, true);
       // how stretched she is along the way (k: 0..1 of the jump)
       const bell = (k, c, w) => Math.exp(-(((k - c) / w) ** 2));
       const stretchAt = (k) => 0.38 * bell(k, 0.07, 0.14) - 0.12 * bell(k, 0.48, 0.12) + 0.28 * bell(k, 0.82, 0.12);
@@ -565,7 +603,14 @@
       const lastWay = (Math.atan2(by2 - ay, bx - ax) * 180) / Math.PI;
       const ease = (a, b, k) => { const q = Math.min(1, Math.max(0, (k - a) / (b - a))); return q * q * (3 - 2 * q); };
       const end = stretchAt(1);
+      // reaching for the floor her hind legs come down under her too (out of
+      // the leap, where they trail up behind), so all four paws touch down
+      let gathered = false;
       await tween(T * 1000, (k) => {
+        if (!gathered && k > 0.72) {
+          gathered = true;
+          cat.setState("walk-run", { ...runFace, leap: 0 });
+        }
         const [, feet] = seenAt(k), u = fwd(k);
         tx = x0 * (1 - u);
         z = z0 * (1 - u);
@@ -598,12 +643,21 @@
       z = 0;
       onFeet = true;
       along = 90;
-      cat.setState("sit", { eye: 1.05, earL: -6, earR: -6, lookY: -1, tailAmp: 9, tailSpeed: 1.6 });
       cat.bump(1);
       rot = 0;
+      // (on all fours for a moment as she gives into the landing: her back
+      // end, still up behind her as she came down at us, comes down and in
+      // under her, right behind her front paws, and she sits down out of that)
+      cat.setState("walk-run", { ...runFace, leap: 0, gather: 1 });
+      let sat = false;
       // (from no squash at all, the moment her paws touch)
       await tween(480, (k) => {
         const t = k * 0.48;
+        if (!sat && t > 0.16) {
+          sat = true;
+          // (still gathered as she fades out of standing)
+          cat.setState("sit", { eye: 1.05, earL: -6, earR: -6, lookY: -1, tailAmp: 9, tailSpeed: 1.6, gather: 1 });
+        }
         stretch = -0.3 * Math.exp(-t / 0.13) * Math.sin((2 * Math.PI * t) / 0.24);
         place();
       }, (k) => k);
@@ -619,7 +673,6 @@
       await wait(500);
       if (dead) return;
       cat.setState("sit-petted", { tilt: 5 });
-      cat.heart(0);
       say(TEXT.care(name), 18, 120);
       bubble.classList.remove("intro-hit"); // (taps pet her now)
       done();
@@ -655,7 +708,7 @@
       if (step === 5) return; // naming: only the field counts
       busy = true;
       try {
-        if (petted) await wait(350); // (her hearts first)
+        if (petted) await wait(350); // (her petted face first)
         if (step === 0) {
           say(TEXT.mail, box.top - 12, box.mid);
           await shake(1);
@@ -711,7 +764,7 @@
       if (n === 4) say(TEXT.friend, overHead());
       if (n === 5) ask();
       if (n >= 6) {
-        name = named || "Gadse";
+        name = named || "GADSE";
         say(TEXT.great(name), overHead());
       }
       step = Math.min(n, 6);

@@ -73,6 +73,7 @@
     run: 0, // walking: 1 = galloping (long strides, legs working in pairs)
     haunch: 0, // crouching: 1 = gathering herself, about to run off
     leap: 0, // walking: 1 = in mid-leap (front paws reaching far out ahead, hind legs streaming out behind, all off the ground)
+    gather: 0, // walking: 1 = hind legs drawn up under her, right behind the front ones (about to sit down, e.g. after a landing)
     play: 0, // on her back: how much she plays (see playFrame)
   };
 
@@ -136,7 +137,7 @@
   };
 
   // parameters that should change quickly (rate per second; default 3.2)
-  const FAST = { happy: 16, closed: 9, spark: 14, eye: 7, lid: 6, purr: 10, scratch: 6, paw: 6, run: 9, haunch: 2.2, stretch: 1.3, leap: 12 };
+  const FAST = { happy: 16, closed: 9, spark: 14, eye: 7, lid: 6, purr: 10, scratch: 6, paw: 6, run: 9, haunch: 2.2, stretch: 1.3, leap: 12, gather: 10 };
 
   // ---------------------------------------------------------------------------
   // Pose geometry
@@ -685,7 +686,7 @@
   // hairlines: the outline of the filter's box, or of an invisible shape in
   // it (a dream bubble's box by her whiskers, a letter's hit area). Their
   // colours are all near black or near white, so sRGB looks the same. And only
-  // what actually needs a filter gets one (her fur, her chalky face and the goo): a filter that
+  // what actually needs a filter gets one (her fur, the chalk and the goo): a filter that
   // changes nothing still draws its layer through a box of its own.
   function buildDefs(svg, id) {
     const defs = el("defs", {}, svg);
@@ -704,11 +705,12 @@
         <feTurbulence class="boil" type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="1" result="grain" />
         <feDisplacementMap in="w" in2="grain" scale="3.2" xChannelSelector="R" yChannelSelector="G" />
       </filter>
-      <!-- her face: the same grain as her fur (same size, same strength), so
-           her lines are as fuzzy as she is -->
+      <!-- chalk: her face and landing dust. A coarser grain than her
+           fur's, softened a touch, so her lines look drawn in chalk -->
       <filter id="chalk${id}" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
-        <feTurbulence class="boil" type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="1" result="grain" />
-        <feDisplacementMap in="SourceGraphic" in2="grain" scale="3.2" xChannelSelector="R" yChannelSelector="G" />
+        <feTurbulence class="boil" type="fractalNoise" baseFrequency="0.7" numOctaves="2" seed="2" result="n" />
+        <feDisplacementMap in="SourceGraphic" in2="n" scale="3" xChannelSelector="R" yChannelSelector="G" result="d" />
+        <feGaussianBlur in="d" stdDeviation="0.45" />
       </filter>
       <filter id="goo${id}" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB" x="-220" y="-110" width="680" height="570">
         <feGaussianBlur class="goo-blur" in="SourceGraphic" stdDeviation="0" />
@@ -852,7 +854,7 @@
 
   // ---------------------------------------------------------------------------
   // Floaters: hearts when she's petted and dream bubbles while she sleeps.
-  // Small, white and chalky like her face lines. Hearts
+  // Small, white and clean (no chalk). Hearts
   // pop in, float up with a gentle sway and fade out softly; bubbles are thin
   // rings with a little shine that drift up slowly, swell a touch and fade.
   // Used by the cat and by the marks window, which takes them over (with
@@ -968,7 +970,7 @@
     const floats = floaters(svg);
     // landing dust: little chalky puffs that skid out sideways from her feet
     // and fade
-    const dustLayer = el("g", { class: "dust", transform: "translate(0 16)" }, svg);
+    const dustLayer = el("g", { class: "dust", transform: "translate(0 16)", filter: `url(#chalk${id})` }, svg);
     const dust = [];
     function puffDust(strength) {
       const n = 2 + Math.round(2 * strength);
@@ -2016,6 +2018,11 @@
       const flat = (y) => ground - (ground - y) * flatK - 9 * tilt01;
       const apart = down > 0 ? smooth(0, 0.5, steep) : rear; // the legs are seen one by one
       const away = smooth(0.02, 0.4, -down);
+      // gathered (about to sit down): everything behind her front legs (hind
+      // legs, rump, back, tail) is drawn pulled in toward them, along her
+      // length; tuckIn(x): where a point x along her body ends up
+      const gth = G ? clamp(cur.gather, 0, 1) : 0;
+      const tuckIn = (x) => (gth ? x + 0.9 * gth * Math.max(0, 160 - x) : x);
       const pairs = { hind: [], front: [] }; // each leg's edges at the knee
       const trunkPts = []; // what the trunk reaches around
       // straight up she's a very slight pear, with a hint of a waist and haunches
@@ -2056,6 +2063,7 @@
           // (facing left it's her other legs that are near us: each leg on
           // screen keeps its own step all the way round)
           const S = V.dir > 0 ? L : P.legs[(i + 2) % 4];
+          const Lx0 = tuckIn(L.x);
           // (running up, the left and right legs are less alike)
           const a = walkPhase + lerp(S.phase, S.gallop + (S.far ? 0.06 * haul.run * (1 - rear) : 0), rk) * 2 * Math.PI;
           const lift = Math.max(0, Math.sin(a));
@@ -2069,22 +2077,22 @@
           // streaming out behind would lift them up over her back)
           const lp = clamp(cur.leap, 0, 1);
           if (lp) swing = lerp(swing, (L.hind ? -1.35 * (1 - 0.8 * Math.max(0, down)) : 1.6) * POSES.walk.runStride, lp);
-          const fx = L.x + swing;
+          const fx = Lx0 + swing;
           // galloping up or down the screen the hips go along with a long step
           // (or the legs would lie flat)
           const ride = 0.6 * rk * smooth(0, 0.3, steep) * (1 - 0.4 * rear);
           const up = lerp((1 - ride) * stepUp * lift * lift * (3 - 2 * lift) * Math.max(G.lift, 0.9 * V.s), 0, lp);
           // the hip/shoulder rides with the body and rolls up with its leg
           // (from the front left and right are alike, the hind feet further away)
-          const far = lerp(L.far ? 1 : 0, 0.5, V.s), behind = L.hind ? 5 * V.s * (1 - Math.min(1, 2 * Math.abs(down))) : 0;
+          const far = lerp(L.far ? 1 : 0, 0.5, V.s), behind = L.hind ? 5 * V.s * (1 - Math.min(1, 2 * Math.abs(down))) * (1 - gth) : 0;
           // (from behind to the right)
           const z = (L.far ? 1 : -1) * (L.hind ? 20 : 17 - 7 * rear) * V.s * (1 - 2 * away), tuck = L.hind ? lerp(14 * V.s * V.c, -9 * (1 - rear) * V.c, up01) : 0;
-          const hipY = flat(P.hip) - 4 * far * flatK + bob + G.dy(L.x) * V.c - up * 0.15 + ride * hipSwing * down + (L.hind ? 0.8 * hips.y - Math.sign(z) * hips.roll : 0);
+          const hipY = flat(P.hip) - 4 * far * flatK + bob + G.dy(Lx0) * V.c - up * 0.15 + ride * hipSwing * down + (L.hind ? 0.8 * hips.y - Math.sign(z) * hips.roll : 0);
           const footY = ground - 8 - 3 * far * V.c - behind - up + swing * down;
           // soft knees: hind legs bend back, front legs forward, more when lifted
           const fold = haul.run * G.m * (0.5 + 0.5 * Math.sin(a - 0.2)); // knees fold as the foot comes forward
           const bend = (L.hind ? -1 : 1) * (2 + 3.5 * lift * G.m + (L.hind ? 7 : 3) * fold);
-          const kx = (L.x + fx) / 2 + bend;
+          const kx = (Lx0 + fx) / 2 + bend;
           const ky = (hipY + footY) / 2;
           // a stubby drumstick: wide where it meets the body, a round foot
           const { near: wn, far: wf } = P.legWidth;
@@ -2094,7 +2102,7 @@
           // (the hips stay tucked inside her body)
           // (going up the front legs are right at the front of her body, or her
           // chest would look like a long neck)
-          const Lx = L.x + (L.hind ? 0 : 14 * up01 * (1 - 0.5 * rear));
+          const Lx = Lx0 + (L.hind ? 0 : 14 * up01 * (1 - 0.5 * rear));
           const tx = turned(Lx) + (L.hind ? hips.x : hips.front) + ride * hipSwing * across + z * lerp(0.6, 0.9, tilt01) + tuck * (1 - tilt01), tf = turned(Lx) + swing * across + z + Math.min(0, tuck);
           const tk = turned(Lx + bend) + (L.hind ? hips.x : hips.front) * 0.5 + swing * across * 0.5 + hipSwing * across * (ride / 2) + z * lerp(0.85, 0.95, tilt01) + tuck * 0.6 * (1 - tilt01);
           // from above her far feet are further up the screen
@@ -2111,8 +2119,8 @@
             // (the same as seen on screen)
             sl: along(tx - wt / 2, tk - wm / 2, tf - r), sr: along(tx + wt / 2, tk + wm / 2, tf + r),
             sy: along(hipY, ky, footY) + at + off / 2 - 4,
-            l: along(L.x - wt / 2, kx - wm / 2, fx - r),
-            r: along(L.x + wt / 2, kx + wm / 2, fx + r),
+            l: along(Lx0 - wt / 2, kx - wm / 2, fx - r),
+            r: along(Lx0 + wt / 2, kx + wm / 2, fx + r),
             // (the body's outline ends at the hips when each leg shows on its own)
             y: lerp(along(hipY, ky, footY), P.hip + bob - 6, apart),
           });
@@ -2186,7 +2194,7 @@
       // (turning, her length shortens, and what shows instead is her thickness)
       const shorter = V.s > 0 || steep ? `translate(120 0) matrix(${V.c.toFixed(4)} ${tip.toFixed(4)} 0 ${flatK.toFixed(4)} 0 ${f2(flat(0))}) translate(-120 0)` : "";
       if (P.front) R.front.forEach((e, i) => {
-        const [fx, fy, rx, ry] = P.front[i];
+        const [fx0, fy, rx, ry] = P.front[i], fx = tuckIn(fx0);
         const cy = flat(fy) + bob + plane(fx) + (G ? G.dy(fx) * V.c : 0) + (i ? 0 : haul.y + hips.y);
         const cx = turned(fx) + (i ? hips.front : haul.x + hips.x);
         e.setAttribute("cx", f2(cx));
@@ -2206,6 +2214,8 @@
       // tail: chain of segments
       const T = P.tail;
       const pts = tailChain(P, stretch);
+      // (gathered, the whole tail comes along with its root)
+      if (gth) { const dx = tuckIn(pts[0][0]) - pts[0][0]; for (const q of pts) q[0] += dx; }
       const side = pts.map((q) => [...q]); // as seen from the side
       if (P.front) pts.forEach((q, i) => {
         // still swinging round after the rest of her, the tip last
@@ -2262,7 +2272,8 @@
         };
         if (haul.run || rear) { p[0] += (haul.tx + hips.x) / Math.max(V.c, 0.3); p[1] += (haul.ty + hips.y * 0.8) / flatK; }
         const tailRoot = { p, d: [(p1[0] - p0[0]) / l, (p1[1] - p0[1]) / l], w: widths[3], proud: cur.chest, round: 5 * up01 * (1 - 0.6 * haul.run), arch: haul.arch, haul: haul.x / Math.max(V.c, 0.3) };
-        R.body.setAttribute("d", walkTorso(P, tailRoot, pair(pairs.hind), pair(pairs.front), at));
+        const To = P.torso, Pt = gth ? { ...P, torso: { ...To, rump: [tuckIn(To.rump[0]), To.rump[1]], back: [tuckIn(To.back[0]), To.back[1]] } } : P;
+        R.body.setAttribute("d", walkTorso(Pt, tailRoot, pair(pairs.hind), pair(pairs.front), at));
       }
       R.tailTip.setAttribute("r", f2(w2 / 2));
       R.tailTip.setAttribute("cx", f2(x));
