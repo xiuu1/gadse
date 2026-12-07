@@ -24,11 +24,11 @@
   // her ears, her feet
   const EYES = 135, EARS = 31, FEET = 248;
   const TEXT = {
-    mail: "looks like there is mail for u",
-    friend: "oh, a new friend!",
-    ask: "what do you want to name them?",
-    great: "great choice!",
-    care: (name) => `take good care of ${name}`,
+    mail: "mail for u",
+    friend: "a new friend",
+    ask: "they need a name",
+    great: (name) => `${name} loves it`,
+    care: (name) => `promise to take good care of ${name} ♡`,
   };
 
   const easeOut = (k) => 1 - (1 - k) ** 2;
@@ -426,8 +426,20 @@
       ok.type = "submit";
       ok.textContent = "ok";
       form.append(input, ok);
-      // "ok" only shows once there's a name to confirm
-      input.addEventListener("input", () => form.classList.toggle("named", !!input.value.trim()));
+      // a name is only lowercase letters a–z: capitals come out small, and
+      // anything else (spaces, digits, accents, emoji) just doesn't go in
+      input.autocapitalize = "none";
+      input.addEventListener("input", () => {
+        const v = input.value, clean = v.toLowerCase().replace(/[^a-z]/g, "");
+        if (clean !== v) {
+          // (the caret stays where it was, minus what was dropped before it)
+          const at = v.slice(0, input.selectionStart ?? v.length).toLowerCase().replace(/[^a-z]/g, "").length;
+          input.value = clean;
+          input.setSelectionRange(at, at);
+        }
+        // "ok" is always there, but faded while there's no name to confirm
+        form.classList.toggle("named", !!clean);
+      });
       bubble.append(q, form);
       fit();
       bubble.style.bottom = `${256 - overHead()}px`;
@@ -440,16 +452,19 @@
         e.preventDefault();
         const v = input.value.trim();
         if (!v) {
-          input.classList.remove("nope");
-          void input.offsetWidth;
-          input.classList.add("nope");
+          // no name, no go: the field and "ok" shake their heads
+          for (const n of [input, ok]) {
+            n.classList.remove("nope");
+            void n.offsetWidth;
+            n.classList.add("nope");
+          }
           input.focus();
           return;
         }
         name = v;
         step = 6;
         input.blur();
-        say(TEXT.great, overHead());
+        say(TEXT.great(name), overHead());
         cat.setState("sit-petted", { tilt: 6 });
         cat.heart(0);
         setTimeout(() => { if (step === 6) cat.setState("sit", peekFace); }, 1600);
@@ -630,14 +645,17 @@
     async function tap(e, onCat = false) {
       if (busy || step >= 7) return;
       if (e && e.target && e.target.closest && e.target.closest(".intro-form")) return;
-      // once she's said hello, a tap on her pets her, like any other time
-      if (onCat && step >= 4) {
+      // once she's said hello, a tap on her pets her, like any other time,
+      // and moves the intro on too (but for naming: only the field does that)
+      const petted = onCat && step >= 4;
+      if (petted) {
         const r = stage.getBoundingClientRect();
-        return pet(e && e.clientX < r.left + r.width / 2 ? -1 : 1);
+        pet(e && e.clientX < r.left + r.width / 2 ? -1 : 1);
       }
       if (step === 5) return; // naming: only the field counts
       busy = true;
       try {
+        if (petted) await wait(350); // (her hearts first)
         if (step === 0) {
           say(TEXT.mail, box.top - 12, box.mid);
           await shake(1);
@@ -694,7 +712,7 @@
       if (n === 5) ask();
       if (n >= 6) {
         name = named || "Gadse";
-        say(TEXT.great, overHead());
+        say(TEXT.great(name), overHead());
       }
       step = Math.min(n, 6);
       if (n >= 7) tap();

@@ -685,7 +685,7 @@
   // hairlines: the outline of the filter's box, or of an invisible shape in
   // it (a dream bubble's box by her whiskers, a letter's hit area). Their
   // colours are all near black or near white, so sRGB looks the same. And only
-  // what actually needs a filter gets one (her fur and the goo): a filter that
+  // what actually needs a filter gets one (her fur, her chalky face and the goo): a filter that
   // changes nothing still draws its layer through a box of its own.
   function buildDefs(svg, id) {
     const defs = el("defs", {}, svg);
@@ -703,6 +703,12 @@
         <feDisplacementMap in="merged" in2="wob" scale="5" xChannelSelector="R" yChannelSelector="G" result="w" />
         <feTurbulence class="boil" type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="1" result="grain" />
         <feDisplacementMap in="w" in2="grain" scale="3.2" xChannelSelector="R" yChannelSelector="G" />
+      </filter>
+      <!-- her face: the same grain as her fur (same size, same strength), so
+           her lines are as fuzzy as she is -->
+      <filter id="chalk${id}" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+        <feTurbulence class="boil" type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="1" result="grain" />
+        <feDisplacementMap in="SourceGraphic" in2="grain" scale="3.2" xChannelSelector="R" yChannelSelector="G" />
       </filter>
       <filter id="goo${id}" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB" x="-220" y="-110" width="680" height="570">
         <feGaussianBlur class="goo-blur" in="SourceGraphic" stdDeviation="0" />
@@ -789,7 +795,7 @@
       morph = { pts, to: mirroredSkull(pts) };
     }
 
-    const face = el("g", { class: "face" }, head);
+    const face = el("g", { class: "face", filter: `url(#chalk${id})` }, head);
     const eyes = P.eyes.map((e, i) => buildEye(face, defs, e, `${id}${poseName}${i}`, i === 0 ? -1 : 1, poseName));
 
     const ticks = el("g", { class: "ticks" }, face);
@@ -949,7 +955,7 @@
     const rigs = {};
     for (const name in POSES) rigs[name] = buildRig(scene, defs, name, id);
     // lying down, her eyes, whiskers and fangs are drawn here, on top of the blob she becomes
-    const eyeLayer = el("g", { class: "eye-layer", transform: "translate(0 16)", "pointer-events": "none" }, svg);
+    const eyeLayer = el("g", { class: "eye-layer", transform: "translate(0 16)", filter: `url(#chalk${id})`, "pointer-events": "none" }, svg);
     const tickLayer = el("g", { class: "ticks" }, eyeLayer);
     let carried = null; // the transition whose face is out here: { trans, R, spare }
     // scratch marks on the "glass": a mark grows behind a dragging paw, and

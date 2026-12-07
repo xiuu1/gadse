@@ -194,7 +194,9 @@ body {
   font-size: 0.88em;
   cursor: pointer;
 }
-/* "ok" only once there's a name (keeps its room, so nothing jumps) */
-.intro-form button { visibility: hidden; }
-.intro-form.named button { visibility: visible; animation: introok 0.25s cubic-bezier(0.3, 1.6, 0.5, 1); }
-@keyframes introok { 0% { transform: scale(0.5); opacity: 0; } 100% { transform: none; opacity: 1; } }
+/* "ok" is always there, but faded (and won't take it) while there's no name;
+   once there is one it perks up */
+.intro-form button { opacity: 0.3; cursor: not-allowed; transition: opacity 0.2s; }
+.intro-form.named button { opacity: 1; cursor: pointer; animation: introok 0.25s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.intro-form button.nope { animation: intronope 0.3s; }
+@keyframes introok { 0% { transform: scale(0.8); } 100% { transform: none; } }
