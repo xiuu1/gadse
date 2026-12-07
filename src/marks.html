@@ -26,8 +26,17 @@
       const now = () => performance.now() / 1000;
       let clearTimer = null;
       let floats = null;
+      let batch = 0; // (newer marks that arrive meanwhile win)
       T.event.listen("marks", async ({ payload }) => {
+        const mine = ++batch;
         clearTimeout(clearTimer);
+        // move into place (and onto her layer, just above her) before drawing:
+        // drawn first, they'd flash where the window was, maybe over your windows
+        stage.innerHTML = "";
+        floats = null;
+        await win.setPosition(new T.dpi.PhysicalPosition(payload.x, payload.y));
+        await T.core.invoke("lift_marks");
+        if (mine !== batch) return;
         stage.innerHTML = payload.svg;
         // the same size as the cat (scaled around her feet, see setSize in main.js)
         const size = payload.size || 1;
@@ -37,8 +46,6 @@
         floats = GadseRig.floaters(stage.firstElementChild);
         floats.adopt(payload.floaters || [], now());
         if (!ticking) tick();
-        await win.setAlwaysOnTop(payload.onTop);
-        await win.setPosition(new T.dpi.PhysicalPosition(payload.x, payload.y));
         const ms = Math.max(2800, floats.left(now()) * 1000 + 100);
         clearTimer = setTimeout(() => { stage.innerHTML = ""; floats = null; }, ms);
       });

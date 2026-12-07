@@ -100,12 +100,60 @@ fn on_top(settings: &Settings) -> bool {
     settings.always_on_top || !settings.intro_done
 }
 
+/// The marks window (scratch marks, hearts and bubbles she leaves behind) goes
+/// on the same layer as her: on the desktop layer, a window that's merely not
+/// topmost would still sit in front of all your other windows.
 fn apply_layer(app: &AppHandle, always_on_top: bool) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.set_always_on_top(always_on_top);
-        attach_to_desktop(&window, !always_on_top);
+    for label in ["main", "marks"] {
+        if let Some(window) = app.get_webview_window(label) {
+            let _ = window.set_always_on_top(always_on_top);
+            attach_to_desktop(&window, !always_on_top);
+        }
+    }
+    lift_marks_over(app, always_on_top);
+}
+
+/// The marks are on the glass in front of her: their window goes just above
+/// hers, on whichever layer she's on (clicking her can bring her in front).
+fn lift_marks_over(app: &AppHandle, always_on_top: bool) {
+    let (Some(marks), Some(cat)) = (app.get_webview_window("marks"), app.get_webview_window("main")) else { return };
+    place_above(&marks, &cat, always_on_top);
+}
+
+/// The marks window asks for this when new marks arrive, before showing them.
+#[tauri::command]
+fn lift_marks(app: AppHandle) {
+    lift_marks_over(&app, on_top(&load_settings(&app)));
+}
+
+/// Windows: puts `window` directly above `below` in the z-order (under
+/// whatever was above `below`), without activating it. Both are on the same
+/// band (topmost or not, as `topmost` says). Inserting under a window of the
+/// other band would pull `window` into that band: when the one above `below`
+/// is topmost and they aren't, `below` is already the highest normal window,
+/// so the top of the normal band is the same spot.
+#[cfg(windows)]
+fn place_above(window: &WebviewWindow, below: &WebviewWindow, topmost: bool) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetWindow, GetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, GW_HWNDPREV, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOSIZE, WS_EX_TOPMOST,
+    };
+    let (Ok(hwnd), Ok(below)) = (window.hwnd(), below.hwnd()) else { return };
+    let hwnd = hwnd.0 as windows_sys::Win32::Foundation::HWND;
+    unsafe {
+        let prev = GetWindow(below.0 as _, GW_HWNDPREV);
+        if prev == hwnd {
+            return; // (already there)
+        }
+        let prev_topmost = !prev.is_null() && GetWindowLongPtrW(prev, GWL_EXSTYLE) & WS_EX_TOPMOST as isize != 0;
+        let after = if prev.is_null() || prev_topmost != topmost { HWND_TOP } else { prev };
+        SetWindowPos(hwnd, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 }
+
+/// macOS: both sit on the same level as each other; that's enough.
+#[cfg(not(windows))]
+fn place_above(_window: &WebviewWindow, _below: &WebviewWindow, _topmost: bool) {}
 
 /// Windows: a plain bottom-most window ends up *behind* the desktop and vanishes,
 /// and "Show desktop" hides normal windows. Making the desktop (Progman) the
@@ -780,7 +828,7 @@ fn main() {
         }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .invoke_handler(tauri::generate_handler![
-            show_menu, menu_open, menu_pick, menu_close, is_dev, get_settings, set_setting, surfaces, cucumber, quit
+            show_menu, menu_open, menu_pick, menu_close, is_dev, get_settings, set_setting, surfaces, cucumber, lift_marks, quit
         ])
         .setup(|app| {
             // macOS: no Dock icon, the cat is the whole app (unless the dev panel is open).

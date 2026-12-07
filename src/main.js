@@ -204,7 +204,6 @@ function fangTick() {
 // ---------------------------------------------------------------------------
 let roamAllowed = !TAURI; // the browser preview always roams; the app asks the settings
 let lettersAllowed = true; // right-click menu → "Bring letters"
-let onTop = true;
 let introDone = !TAURI; // (the preview asks localStorage, see the start)
 let catName = "";
 let walk = null; // { ux, uy, x, y, toX, toY, speed, t0, last }
@@ -215,7 +214,6 @@ async function loadSettings() {
   const s = await TAURI.core.invoke("get_settings");
   roamAllowed = s.mode === "wander";
   lettersAllowed = s.letters !== false;
-  onTop = !!s.always_on_top;
   introDone = !!s.intro_done;
   catName = s.name || "";
   setSize(s.size || 1);
@@ -1058,7 +1056,7 @@ function leaveMarks() {
   if (win) {
     TAURI.event.emitTo("marks", "marks", {
       svg: left.svg.outerHTML, floaters: left.floaters,
-      x: winInfo.x, y: winInfo.y, onTop, size,
+      x: winInfo.x, y: winInfo.y, size,
     });
     return;
   }
