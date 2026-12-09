@@ -534,6 +534,11 @@
   const LETTER_CLIP =
     "M-40 -1.5 L-22 -1.5 C -15.5 -1.5, -9.5 3.4, -4.7 3.4 C -2.2 3.4, -0.7 2.1, 0 0.9 " +
     "C 0.7 2.1, 2.2 3.4, 4.7 3.4 C 9.5 3.4, 15.5 -1.5, 22 -1.5 L40 -1.5 L40 60 L-40 60 Z";
+  // the same "ω" as a strip just above it (a touch over the paper's edge, so
+  // where the chalk grain pushes it up no clean edge shows below it)
+  const LETTER_LIP =
+    "M-26 -0.8 L-22 -0.8 C -15.5 -0.8, -9.5 4.1, -4.7 4.1 C -2.2 4.1, -0.7 2.8, 0 1.6 " +
+    "C 0.7 2.8, 2.2 4.1, 4.7 4.1 C 9.5 4.1, 15.5 -0.8, 22 -0.8 L26 -0.8 L26 -6 L-26 -6 Z";
 
   // ---------------------------------------------------------------------------
   // Yawning mouth: small, smooth, filled shapes with no outlines. The opening
@@ -811,12 +816,18 @@
     if (P.letter) {
       const clipId = `lclip${id}${poseName}`;
       el("path", { d: LETTER_CLIP }, el("clipPath", { id: clipId }, defs));
-      const g = el("g", { class: "letter", "clip-path": `url(#${clipId})` }, face);
+      // (drawn just under her face rather than in it: crisp, out of the
+      // face's chalk filter, with the fangs still over it)
+      const g = el("g", { class: "letter", "clip-path": `url(#${clipId})` }, head);
+      head.insertBefore(g, face);
       const paper = el("g", {}, g);
       // a bit more paper up inside her mouth, so the edge stays tucked in
       // when the letter swings
       el("rect", { class: "letter-paper", x: -18, y: -10, width: 36, height: 9 }, paper);
-      letter = { g, paper: letterShape(paper) };
+      // her mouth line over it stays chalky like the rest of her face: a thin
+      // strip of her ink along the letter's top edge, in the face's filter
+      const lip = el("path", { class: "letter-lip", d: LETTER_LIP }, face);
+      letter = { g, paper: letterShape(paper), lip };
     }
     const fangs = el("path", { class: "fangs", d: fangsPath(P.fangs[3]) }, face);
 
@@ -2518,7 +2529,7 @@
       // mouth line stays put.
       if (R.letter) {
         const L = R.letter;
-        L.g.style.display = letter > 0.01 ? "" : "none";
+        L.g.style.display = L.lip.style.display = letter > 0.01 ? "" : "none";
         if (letter > 0.01) {
           const [lx, ly, ls] = P.letter;
           const steps = P.legs ? clamp(gaitPace / 40, 0, 1) * 5 * Math.sin(walkPhase) : 0;
@@ -2527,8 +2538,12 @@
             "transform",
             `translate(${f2(lx * V.h + lookX + turn * 9)} ${f2(ly + cur.eyeY * 0.6 + lookY * 0.5)}) scale(${f2(ls * (0.5 + 0.5 * letter))})`,
           );
+          L.lip.setAttribute("transform", L.g.getAttribute("transform"));
           L.paper.setAttribute("transform", `rotate(${f2(rot)})`);
-          L.g.style.opacity = clamp(letter * 1.4, 0, 1).toFixed(3);
+          // (it's out of her face, so it fades with it too)
+          const faceOp = R.face.style.opacity === "" ? 1 : +R.face.style.opacity;
+          L.g.style.opacity = (clamp(letter * 1.4, 0, 1) * faceOp).toFixed(3);
+          L.lip.style.opacity = clamp(letter * 1.4, 0, 1).toFixed(3);
         }
       }
 

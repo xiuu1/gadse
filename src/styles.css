@@ -64,6 +64,7 @@ body {
 .cat .letter-paper { fill: #f4f0e7; }
 .cat .letter-flap { fill: none; stroke: #b4ab9e; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 .cat .letter-seal { fill: var(--pink); }
+.cat .letter-lip { fill: var(--ink); }
 .cat .floor-letter .hit { fill: transparent; }
 /* the letter on the floor and the open note can be clicked */
 .cat .note-layer .floor-letter, .cat .note-layer .floor-letter *, .cat .note-layer .note, .cat .note-layer .note * { pointer-events: all; cursor: pointer; }
