@@ -2431,7 +2431,10 @@
       const earBack = YW
         ? ` translate(0 ${f2(YW.earDrop * pk + YW.earRoot)}) scale(1 ${f2(1 - 0.34 * pk)}) translate(0 ${-YW.earRoot})`
         : "";
-      R.earGroup.setAttribute("transform", `translate(${f2(-turn * 4)} ${f2(-lookY * 0.35)})${earBack}`);
+      // (walking up the screen her face goes round, see gone, and the ears
+      // come along a little)
+      const earRound = away ? 6 * smooth(0, 40, (Math.asin(Math.max(0, -down)) / DEG) * 2.3) : 0;
+      R.earGroup.setAttribute("transform", `translate(${f2(-turn * 4 + earRound)} ${f2(-lookY * 0.35)})${earBack}`);
       const flop = sp.earFlop.x + (G ? G.earFlop : 0);
       const [earMin, earMax] = P.earRange;
       R.ears.forEach((ear, i) => {
@@ -2464,6 +2467,19 @@
       const upBy = Math.asin(Math.max(0, -down)) / DEG;
       const gone = away ? upBy * 2.3 : 0;
       const low = 7 * Math.max(0, down);
+      // as her face goes round, the far eye fades first, but neither is gone
+      // before the other: never just one of them showing. Each eye's own
+      // fade (ownOpen), and both are out at the same moment (lastOpen)
+      const ownOpen = R.eyes.map((E, i) => {
+        if (!(gone > 0)) return 1;
+        const O = R.eyes[1 - i];
+        const far = Math.sign(turn) === E.side ? Math.abs(turn) : 0;
+        const ex = lerp(E.x, -O.x, other) + E.side * cur.eyeGap + lookX + turn * 9 + E.side * far * 3;
+        const round = Math.asin(clamp(ex / 64, -1, 1)), to = round + gone * DEG;
+        const vis = clamp(Math.cos(Math.min(to, Math.PI)) / Math.max(0.35, Math.cos(round)), 0, 1);
+        return smooth(0.55, 0.85, vis) * (1 - smooth(32, 42, upBy));
+      });
+      const lastOpen = Math.sqrt(Math.min(...ownOpen));
       R.eyes.forEach((E, i) => {
         const O = R.eyes[1 - i];
         const size = lerp(E.r, O.r, other) / E.r;
@@ -2479,9 +2495,8 @@
           ex = lerp(64, 52, smooth(0, 35, gone)) * Math.sin(Math.min(to, Math.PI / 2));
           const vis = clamp(Math.cos(Math.min(to, Math.PI)) / Math.max(0.35, Math.cos(round)), 0, 1);
           sx = sx0 * Math.max(vis, 0.05);
-          const open = smooth(0.3, 0.6, vis) * (1 - smooth(32, 42, upBy));
-          E.g.style.opacity = open.toFixed(3);
-          hid = open;
+          hid = Math.min(ownOpen[i], lastOpen);
+          E.g.style.opacity = hid.toFixed(3);
         } else E.g.style.opacity = "";
         E.at = [ex, ey, sx, sy];
         E.op = hid; // (out of sight, seen from behind)
@@ -2497,15 +2512,32 @@
         E.spark.style.opacity = clamp(cur.spark * (1 - shapeFade), 0, 1).toFixed(3);
       });
 
+      // whiskers: as her face goes round (walking up the screen) they come
+      // along a little: the far cheek's (the way she goes) stay at its edge,
+      // the near cheek's come round onto the face, shorter, seen end on
+      const wt = smooth(0, 40, gone);
+      const tickDx = R.tickEls.map((tick, i) => {
+        const s = (i === 0 ? -1 : 1) * (other > 0.5 ? -1 : 1); // the side it's on now
+        const far = s > 0 ? wt : 0, near = s < 0 ? wt : 0;
+        const dx = wt * 4 + far * 2 + near * 12, k = 1 + 0.15 * far - 0.55 * near;
+        for (const line of tick.children) {
+          if (!wt) { if (line.root) { line.removeAttribute("transform"); line.root = null; } continue; }
+          line.root = line.root || line.getAttribute("d").match(/M(\S+) (\S+)/).slice(1).map(Number);
+          const [x, y] = line.root;
+          line.setAttribute("transform", `translate(${f2(x + dx)} ${f2(y)}) scale(${k.toFixed(3)} 1) translate(${-x} ${-y})`);
+        }
+        return turn * 7 + dx;
+      });
       // (where things are in her face: carryEyes needs to know)
       R.tickAt = P.ticks.map((q, i) => {
         if (!q) return null;
         const o = P.ticks[1 - i];
-        return [(o ? lerp(q[0], -o[0], other) : q[0]) + turn * 7, o ? lerp(q[1], o[1], other) : q[1]];
+        return [(o ? lerp(q[0], -o[0], other) : q[0]) + tickDx[i], o ? lerp(q[1], o[1], other) : q[1]];
       });
       R.fangAt = [P.fangs[0] * V.h + lookX + turn * 9, P.fangs[1] + cur.eyeY * 0.6 + lookY * 0.5, P.fangs[2] * (0.6 + 0.4 * fangs)];
       R.ticks.setAttribute("transform", `translate(${f2(turn * 7)} ${f2(0.3 * squeezeY + 2 * pk + low)})`);
-      R.ticks.style.opacity = (0.85 * (1 - clamp(cur.closed, 0, 1) * 0.4) * (1 - smooth(6, 20, upBy))).toFixed(3);
+      // (and they're gone once her eyes are: lastOpen)
+      R.ticks.style.opacity = (0.85 * (1 - clamp(cur.closed, 0, 1) * 0.4) * (1 - smooth(6, 20, upBy)) * lastOpen).toFixed(3);
 
       // the little vampire fangs give way to the open mouth (yawning), and
       // to the little chewing one for as long as she smacks or chews (not just
