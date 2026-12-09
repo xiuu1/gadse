@@ -1811,6 +1811,24 @@ function startIntro(again = false) {
       lockedUntil = Date.now() + 2500;
     },
   }));
+  return centerIntro(me);
+}
+
+// the parcel starts in the middle of the screen (its window moved so the
+// middle of the shut box is there, kept within where it may be dragged)
+async function centerIntro(me) {
+  if (!win || !me.center) return;
+  await mover.idle();
+  const a = await screenArea();
+  const b = await introBounds();
+  if (!a || !b || intro !== me) return;
+  const [cx, cy] = me.center;
+  const x = (a.x + a.w / 2) / a.scale - PAD - (120 + (cx - 120) * size);
+  const y = (a.y + a.h / 2) / a.scale - PAD - (GROUND + (cy - GROUND) * size);
+  const [wx, wy] = [clamp(x, b.min, b.max), clamp(y, b.minY, Math.max(b.minY, b.maxY))];
+  await win.setPosition(new TAURI.dpi.PhysicalPosition(Math.round(wx * a.scale), Math.round(wy * a.scale)));
+  await refreshWindowInfo();
+  me.refresh();
 }
 
 // ---------------------------------------------------------------------------
@@ -1830,7 +1848,7 @@ function startIntro(again = false) {
     await loadSettings();
     await goHome();
     // (set up before she's shown, so she never flashes outside the box)
-    if (!introDone) startIntro();
+    if (!introDone) await startIntro();
     await win.show();
     watchCursor();
     if (await TAURI.core.invoke("is_dev")) startStats();

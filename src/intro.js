@@ -154,6 +154,12 @@
   const crs = (u, v) => [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
   const dot = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
   const EYE3 = [EYE.x, EYE.y, -EYE.f];
+  // the middle of the shut box as it's seen (stage px)
+  const CENTER = (() => {
+    const P = [FLt, FRt, BRt, BLt, FLb, FRb, BRb, BLb].map(S);
+    const xs = P.map((p) => p[0]), ys = P.map((p) => p[1]);
+    return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+  })();
   // a flap's free corners at angle ang (a little narrower than its hinge,
   // like a real one)
   function tips(key, ang) {
@@ -771,8 +777,9 @@
       if (n >= 7) tap();
     }
 
-    // (refresh: moved or resized, she's placed again)
-    return { tap, refresh: place, get step() { return step; }, cleanup, skipTo };
+    // (refresh: moved or resized, she's placed again; center: the middle of
+    // the shut box as it's seen, stage px, so it can be put mid-screen)
+    return { tap, refresh: place, get step() { return step; }, cleanup, skipTo, center: CENTER };
   }
 
   window.GadseIntro = { create };
