@@ -317,20 +317,22 @@
       tail: { base: [56, 128], angle: 222, curl: 4, curl2: 11, n: 10, len: 7, widths: [22, 19, 18] },
       // stretching (cur.stretch) she's blended into this: the front legs far
       // out along the floor, the chest down low between them, the back sloping
-      // up to a high round rump on straight hind legs. (The body has the same
-      // commands as the crouching one, so the two blend point by point.)
+      // up to a big round rump on short thick hind legs. (The body has the
+      // same commands as the crouching one, so the two blend point by point.)
+      // Her size is the walking one: the same head, about the same body, only
+      // tipped forward and a little rounder and shorter, cozy.
       stretched: {
-        body: "M36 128 C 36 98, 60 86, 90 88 C 122 92, 146 124, 170 150 C 188 164, 204 186, 200 206 C 196 222, 176 226, 154 224 C 136 222, 124 214, 112 208 C 104 204, 98 204, 90 206 C 76 210, 58 210, 48 204 C 38 196, 34 178, 34 166 C 34 150, 34 138, 36 128 Z",
-        bodyTop: 88,
-        neck: [172, 178],
-        headScale: 0.96, // a big round head, resting low over her paws
+        body: "M48 140 C 46 112, 66 100, 90 104 C 116 108, 140 140, 164 168 C 178 180, 190 192, 188 206 C 186 216, 172 220, 158 218 C 144 216, 132 208, 120 202 C 110 198, 104 198, 98 198 C 84 200, 66 200, 56 194 C 46 186, 44 172, 44 160 C 44 152, 48 146, 48 140 Z",
+        bodyTop: 104,
+        neck: [154, 186],
+        headScale: 0.9, // her walking head, resting low over her paws
         limbs: [
-          { from: [92, 194], via: [94, 210], to: [96, 225], w: [34, 18] },
-          { from: [60, 192], via: [58, 210], to: [58, 225], w: [36, 19] },
-          { from: [146, 206], via: [184, 220], to: [216, 226], w: [32, 18] },
-          { from: [164, 202], via: [198, 216], to: [226, 224], w: [32, 18] },
+          { from: [92, 190], via: [93, 208], to: [94, 225], w: [30, 16] },
+          { from: [68, 188], via: [67, 208], to: [66, 225], w: [34, 18] },
+          { from: [158, 208], via: [188, 220], to: [214, 226], w: [32, 17] },
+          { from: [170, 204], via: [196, 216], to: [224, 224], w: [28, 16] },
         ],
-        tail: { base: [52, 102] },
+        tail: { base: [58, 114] },
       },
       hearts: [160, 120],
       tiltScale: 0.5, depth: 1,
@@ -922,9 +924,8 @@
       const rise = 1 - (1 - p) ** 1.6;
       const x = b.x + b.drift * rise + 4 * Math.sin(age * 1.3 + b.phase) * smooth(0, 0.25, p);
       const y = b.y - 62 * rise;
-      // a slow wobble, as if it's soft
-      const wob = 0.05 * Math.sin(age * 2.2 + b.phase);
-      b.el.setAttribute("transform", `translate(${f2(x)} ${f2(y)}) scale(${(scale * (1 + wob)).toFixed(3)} ${(scale * (1 - wob)).toFixed(3)})`);
+      // always perfectly round: one scale for both axes
+      b.el.setAttribute("transform", `translate(${f2(x)} ${f2(y)}) scale(${scale.toFixed(3)})`);
       b.el.style.opacity = (0.85 * smooth(0, 0.12, p) * (1 - smooth(0.6, 1, p))).toFixed(3);
     }
 
@@ -2432,8 +2433,9 @@
         ? ` translate(0 ${f2(YW.earDrop * pk + YW.earRoot)}) scale(1 ${f2(1 - 0.34 * pk)}) translate(0 ${-YW.earRoot})`
         : "";
       // (walking up the screen her face goes round, see gone, and the ears
-      // come along a little)
-      const earRound = away ? 6 * smooth(0, 40, (Math.asin(Math.max(0, -down)) / DEG) * 2.3) : 0;
+      // come along a little: the way her head points, V.h, so that turning
+      // around they come over with it rather than jump to the other side)
+      const earRound = away ? 6 * V.h * smooth(0, 40, (Math.asin(Math.max(0, -down)) / DEG) * 2.3) : 0;
       R.earGroup.setAttribute("transform", `translate(${f2(-turn * 4 + earRound)} ${f2(-lookY * 0.35)})${earBack}`);
       const flop = sp.earFlop.x + (G ? G.earFlop : 0);
       const [earMin, earMax] = P.earRange;
@@ -2467,6 +2469,19 @@
       const upBy = Math.asin(Math.max(0, -down)) / DEG;
       const gone = away ? upBy * 2.3 : 0;
       const low = 7 * Math.max(0, down);
+      // it goes round the way her head points (V.h: 1 as drawn, -1 mirrored).
+      // Turning around while walking up, the head's on its way from one to
+      // the other, and so is the face: where it'd be either way, blended
+      // (the body is mirrored all at once, the head isn't)
+      const hw = smooth(-0.5, 0.5, V.h);
+      const goRound = (ex) => {
+        const at = (g) => {
+          const round = Math.asin(clamp((g * ex) / 64, -1, 1)), to = round + gone * DEG;
+          return [g * lerp(64, 52, smooth(0, 35, gone)) * Math.sin(Math.min(to, Math.PI / 2)), clamp(Math.cos(Math.min(to, Math.PI)) / Math.max(0.35, Math.cos(round)), 0, 1)];
+        };
+        const [a, b] = [at(-1), at(1)];
+        return [lerp(a[0], b[0], hw), lerp(a[1], b[1], hw)];
+      };
       // as her face goes round, the far eye fades first, but neither is gone
       // before the other: never just one of them showing. Each eye's own
       // fade (ownOpen), and both are out at the same moment (lastOpen)
@@ -2475,8 +2490,7 @@
         const O = R.eyes[1 - i];
         const far = Math.sign(turn) === E.side ? Math.abs(turn) : 0;
         const ex = lerp(E.x, -O.x, other) + E.side * cur.eyeGap + lookX + turn * 9 + E.side * far * 3;
-        const round = Math.asin(clamp(ex / 64, -1, 1)), to = round + gone * DEG;
-        const vis = clamp(Math.cos(Math.min(to, Math.PI)) / Math.max(0.35, Math.cos(round)), 0, 1);
+        const vis = goRound(ex)[1];
         return smooth(0.55, 0.85, vis) * (1 - smooth(32, 42, upBy));
       });
       const lastOpen = Math.sqrt(Math.min(...ownOpen));
@@ -2491,9 +2505,8 @@
         const ey = lerp(E.y, O.y, other) + cur.eyeY + lookY + squeezeY + low - 0.12 * gone;
         let sx = sx0, hid = 1;
         if (gone > 0) {
-          const round = Math.asin(clamp(ex / 64, -1, 1)), to = round + gone * DEG;
-          ex = lerp(64, 52, smooth(0, 35, gone)) * Math.sin(Math.min(to, Math.PI / 2));
-          const vis = clamp(Math.cos(Math.min(to, Math.PI)) / Math.max(0.35, Math.cos(round)), 0, 1);
+          let vis;
+          [ex, vis] = goRound(ex);
           sx = sx0 * Math.max(vis, 0.05);
           hid = Math.min(ownOpen[i], lastOpen);
           E.g.style.opacity = hid.toFixed(3);
@@ -2514,12 +2527,13 @@
 
       // whiskers: as her face goes round (walking up the screen) they come
       // along a little: the far cheek's (the way she goes) stay at its edge,
-      // the near cheek's come round onto the face, shorter, seen end on
-      const wt = smooth(0, 40, gone);
+      // the near cheek's come round onto the face, shorter, seen end on. (The
+      // way her head points, V.h: turning around it's all on its way over.)
+      const wt = smooth(0, 40, gone) * Math.abs(V.h);
       const tickDx = R.tickEls.map((tick, i) => {
-        const s = (i === 0 ? -1 : 1) * (other > 0.5 ? -1 : 1); // the side it's on now
+        const s = (i === 0 ? -1 : 1) * (other > 0.5 ? -1 : 1) * Math.sign(V.h); // the side it's on now, along her head
         const far = s > 0 ? wt : 0, near = s < 0 ? wt : 0;
-        const dx = wt * 4 + far * 2 + near * 12, k = 1 + 0.15 * far - 0.55 * near;
+        const dx = Math.sign(V.h) * (wt * 4 + far * 2 + near * 12), k = 1 + 0.15 * far - 0.55 * near;
         for (const line of tick.children) {
           if (!wt) { if (line.root) { line.removeAttribute("transform"); line.root = null; } continue; }
           line.root = line.root || line.getAttribute("d").match(/M(\S+) (\S+)/).slice(1).map(Number);
