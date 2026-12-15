@@ -133,7 +133,18 @@ function brainTick() {
 
   // the cucumber's out: she has eyes for nothing else. She sits up (no
   // lying down, no dozing off) and watches it, keen.
-  if (following) return feel(Math.random() < 0.45 ? "sit-playful" : "sit", rand(1500, 3500), { ...cucumberLook(), saccade: 0.2 });
+  // Held close and she's kept waiting: a paw reaches for it, a little
+  // more impatient each time (her tail going)
+  if (following && nearSince && now >= nextNudge && cat.pose === "sit" && cat.state !== "sit-paw") {
+    const p = cursorHere(), h = headCentre();
+    nudges++;
+    nextNudge = now + rand(5000, 7500);
+    return feel("sit-paw", rand(2800, 3400), {
+      ...cucumberLook(), pawSide: p && h && p[0] < h[0] ? -1 : 1, eye: 1.1,
+      tailAmp: 3 + Math.min(3, nudges) * 1.5, tailSpeed: 0.8 + Math.min(3, nudges) * 0.35,
+    });
+  }
+  if (following) return feel(Math.random() < 0.45 ? "sit-playful" : "sit", rand(1500, 3500), { ...cucumberLook(), ...(nearSince ? { eye: 1.12, earL: -9, earR: -9 } : {}), saccade: 0.2 });
 
   // done playing on her back: she sits up (never straight into lying)
   if (onBack()) return feel("sit", rand(4000, 8000));
@@ -433,10 +444,13 @@ function arrivedFrom(w) {
 // of cucumber appears on the pointer and she follows it.
 // She walks after it, runs when it's far away, turns gradually and sits down
 // near it (not under it), watching it keenly: no strolls, chases or letters,
-// no lying down or dozing off while it's out. Held to her head (or clicking
-// her with it) she takes it and munches it, happily. With a letter on the
-// floor or open she stays with it rather than follow, but still takes the
-// cucumber. Behind a window (not always on top) she can't be fed through
+// no lying down or dozing off while it's out. Clicking her with it gives it
+// to her (only a click: holding it there isn't enough): it goes from the
+// pointer into her mouth and she munches it, crumbs flying, then
+// she's all happy. Held close and she's kept waiting, she reaches for it with
+// a paw now and then. It never just pops in or out: it grows onto the pointer
+// and shrinks away again. With a letter on the floor or open she stays with
+// it rather than follow, but still takes the cucumber. Behind a window (not always on top) she can't be fed through
 // it. The menu (the same item) puts it away again. Touching her interrupts the following; she
 // carries on a moment later. In the app the cucumber is a window of its own
 // that the Rust side keeps on the cursor; in the preview it's in the page.
@@ -446,36 +460,60 @@ let following = false; // the cucumber's out
 // window is what's under it (no other window covers her there)
 const cursor = { x: null, y: null, seen: true };
 const CUCUMBER_TIP = [42, 40]; // where the pointer's tip is on the cucumber (cucumber.html)
-let cucumberImg = null; // the preview's cucumber
+let cucumberImg = null; // the preview's cucumber (a box on the pointer, the slice in it)
 if (!win) window.addEventListener("pointermove", (e) => {
   cursor.x = e.clientX;
   cursor.y = e.clientY;
   if (cucumberImg) cucumberImg.style.transform = `translate(${cursor.x - CUCUMBER_TIP[0]}px, ${cursor.y - CUCUMBER_TIP[1]}px)`;
 });
+// it grows onto the pointer and shrinks away again (cucumber.html does the
+// same in the app)
+const CUKE_IN = [
+  { transform: "scale(0.2) rotate(-40deg)", opacity: 0 },
+  { transform: "scale(1.14) rotate(6deg)", opacity: 1, offset: 0.6 },
+  { transform: "scale(0.96) rotate(-2deg)", opacity: 1, offset: 0.82 },
+  { transform: "scale(1) rotate(0deg)", opacity: 1 },
+];
+const CUKE_OUT = [
+  { transform: "scale(1) rotate(0deg)", opacity: 1 },
+  { transform: "scale(1.08) rotate(-4deg)", opacity: 1, offset: 0.25 },
+  { transform: "scale(0.1) rotate(35deg)", opacity: 0 },
+];
 
 // out or away (from the menu, or here: eaten, refused)
 // whether she can take a cucumber now: not asleep, not still in her parcel,
 // not off for a letter or with one in her mouth
 const canTreat = () => !sleeping && !intro && !outing && cat.letterAt !== "mouth";
-function setCucumber(out) {
+function setCucumber(out, instant = false) {
   // she can't have it: it's put straight away
   if (out && !canTreat()) return putCucumberAway();
   // (just dozing off, she's wide awake again)
-  if (out && !following) { dozing = null; headArmed = false; }
+  if (out && !following) dozing = null;
+  const was = following;
   setFollowing(out);
   if (win) return;
   if (out && !cucumberImg) {
-    cucumberImg = Object.assign(document.createElement("img"), { src: "cucumber.svg", alt: "", className: "cucumber" });
+    cucumberImg = document.createElement("div");
+    cucumberImg.className = "cucumber";
+    cucumberImg.appendChild(Object.assign(document.createElement("img"), { src: "cucumber.svg", alt: "" }));
     document.body.appendChild(cucumberImg);
   }
-  if (cucumberImg) {
-    cucumberImg.style.display = out ? "" : "none";
-    if (cursor.x != null) cucumberImg.style.transform = `translate(${cursor.x - CUCUMBER_TIP[0]}px, ${cursor.y - CUCUMBER_TIP[1]}px)`;
-  }
+  if (!cucumberImg || out === was) return;
+  if (cursor.x != null) cucumberImg.style.transform = `translate(${cursor.x - CUCUMBER_TIP[0]}px, ${cursor.y - CUCUMBER_TIP[1]}px)`;
+  const img = cucumberImg.firstChild;
+  img.getAnimations().forEach((a) => a.cancel());
+  if (out) {
+    cucumberImg.style.display = "";
+    img.animate(CUKE_IN, { duration: 340, easing: "ease-out" });
+  } else if (instant) cucumberImg.style.display = "none";
+  // (a cancelled one, brought out again meanwhile, never finishes)
+  else img.animate(CUKE_OUT, { duration: 220, easing: "ease-in", fill: "forwards" }).onfinish = () => { cucumberImg.style.display = "none"; };
 }
-function putCucumberAway() {
-  setCucumber(false);
-  if (TAURI) TAURI.core.invoke("cucumber", { out: false });
+// put away (it shrinks off the pointer); instant: she's just taken it, and a
+// slice of her own is drawn where it was (see feed)
+function putCucumberAway(instant = false) {
+  setCucumber(false, instant);
+  if (TAURI) TAURI.core.invoke("cucumber", { out: false, instant });
 }
 
 // the pointer in her window's (the page's) px
@@ -502,48 +540,121 @@ function cucumberLook() {
   return { lookX: (dx / d) * 6 * k, lookY: (dy / d) * 5 * k };
 }
 
-// the pointer (the cucumber's tip) on her head
-function cucumberAtHead() {
-  if (!cursor.seen) return false; // (a window in front of her: not through that)
-  const p = cursorHere();
-  if (!p || p[0] < 0 || p[1] < 0 || p[0] >= window.innerWidth || p[1] >= window.innerHeight) return false;
-  const el = document.elementFromPoint(p[0], p[1]);
-  return !!(el && el.closest && el.closest(".cat .rig .head"));
-}
-
-// she takes it: it's gone from the pointer, and she sits and munches it
-// with happy eyes, then a heart or two. Lying or on her back she sits up
-// for it first.
+// she takes it: the slice goes from the pointer into her mouth (a slice of
+// her own page takes over from the one on the pointer, right where it was),
+// she sits and munches it, crumbs flying with every chew, then she's all happy:
+// a bounce, a purr and hearts. Lying or on her back she sits up for it first.
+// at: where it was handed over (page px; the pointer, she was clicked there)
 let eating = 0; // which meal (a newer one, or being picked up, ends it)
-function feed() {
-  putCucumberAway();
+function feed(at) {
+  at = at || cursorHere();
+  putCucumberAway(true);
   stopWalk(true);
   strollOn = null;
   dozing = null;
+  nearSince = 0;
   mood.affection = clamp01(mood.affection + 0.2);
   mood.energy = clamp01(mood.energy + 0.05);
   const meal = ++eating;
-  feel("sit-eat", 6000);
+  // a little hop of delight as she takes it, eyes wide for a moment
+  feel("sit-eat", 6000, { eye: 1.14, spark: 0.6 });
+  setTimeout(() => meal === eating && cat.state === "sit-eat" && cat.setState("sit-eat"), 260);
   lockedUntil = Date.now() + 6000;
-  cat.bump(0.4);
+  cat.bump(0.75);
+  const slice = mealSlice(at, meal);
   // (getting up into a sit takes a moment: she chews once she's sitting)
   const start = Date.now();
   (function munch() {
-    if (meal !== eating || held || cat.state !== "sit-eat") return;
-    const s = cat.chew(5 + Math.floor(Math.random() * 3));
+    if (meal !== eating || held || cat.state !== "sit-eat") return slice.gulp();
+    const s = cat.chew(6 + Math.floor(Math.random() * 3), () => meal === eating && slice.bite());
     if (s === false) {
       if (Date.now() - start < 2500) setTimeout(munch, 120);
+      else slice.gulp();
       return;
     }
     stateUntil = lockedUntil = Date.now() + s * 1000 + 400;
     setTimeout(() => {
       if (meal !== eating || held || cat.state !== "sit-eat") return;
-      feel("sit-petted", 1800);
-      lockedUntil = Date.now() + 1800;
+      // all gone: a happy wriggle, a purr and a little shower of hearts
+      feel("sit-petted", 2600, { purr: 1 });
+      lockedUntil = Date.now() + 2600;
+      cat.bump(0.55);
       cat.heart(-1);
-      cat.heart(1, rand(0.2, 0.35));
+      cat.heart(1, rand(0.15, 0.25));
+      cat.heart(0, rand(0.4, 0.55));
+      mood.affection = clamp01(mood.affection + 0.05);
     }, s * 1000 + 300);
   })();
+}
+
+// the slice she's eating, in her page: it flies from where it was handed over
+// in a little arc into her mouth, shrinking as it goes, and slips in (she
+// gives a little gulp). Then, while she chews, crumbs fly from her mouth with
+// every chew (see bite).
+function mealSlice(from, meal) {
+  const box = document.createElement("div");
+  box.className = "meal";
+  box.appendChild(Object.assign(document.createElement("img"), { src: "cucumber.svg", alt: "" }));
+  document.body.appendChild(box);
+  const C = [30, 30]; // the middle of the slice in cucumber.svg
+  const p0 = from ? [from[0] - CUCUMBER_TIP[0] + C[0], from[1] - CUCUMBER_TIP[1] + C[1]] : null;
+  const t0 = performance.now(), FLY = 320, IN = 160;
+  let gone = false;
+  function place(now) {
+    if (gone) return;
+    if (meal !== eating || held) return gulp();
+    const m = cat.mouth();
+    const h = m ? [m[0], m[1] + 3 * m[2], 0.5 * Math.max(0.6, m[2])] : p0 && [p0[0], p0[1], 1];
+    if (!h) return gulp();
+    const a = p0 || h;
+    const k = Math.min(1, (now - t0) / FLY), e = 1 - (1 - k) ** 3;
+    // (in an arc, up and over into her mouth; there it slips in)
+    const x = a[0] + (h[0] - a[0]) * e, y = a[1] + (h[1] - a[1]) * e - Math.sin(Math.PI * k) * 14;
+    const q = Math.min(1, Math.max(0, (now - t0 - FLY) / IN));
+    const sc = (1 + (h[2] - 1) * e) * (1 - q);
+    box.style.transform = `translate(${x - C[0]}px, ${y - C[1]}px) scale(${sc}, ${sc * (1 - 0.3 * q)}) rotate(${(1 - e) * -12}deg)`;
+    box.style.opacity = String(1 - q * q);
+    if (q >= 1) {
+      gone = true;
+      box.remove();
+      cat.bump(0.3);
+      return;
+    }
+    requestAnimationFrame(place);
+  }
+  requestAnimationFrame(place);
+  // (interrupted: it's gulped down in one go)
+  function gulp() {
+    if (gone) return;
+    gone = true;
+    box.animate([{ opacity: 1 }, { opacity: 0, transform: box.style.transform + " scale(0.2)" }], { duration: 180, easing: "ease-in", fill: "forwards" }).onfinish = () => box.remove();
+  }
+  return {
+    gulp,
+    // each chew: a few crumbs fly from her mouth and fall (pale flesh, now
+    // and then a bit of skin)
+    bite() {
+      const m = cat.mouth();
+      if (!m) return;
+      const n = 2 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < n; i++) {
+        const c = document.createElement("div");
+        c.className = "crumb" + (Math.random() < 0.3 ? " skin" : "");
+        document.body.appendChild(c);
+        const vx = rand(-46, 46), vy = rand(-70, -25), g = 380, life = rand(0.45, 0.7);
+        const x0 = m[0] + rand(-3, 3) * m[2], y0 = m[1] + 2 * m[2];
+        const frames = [];
+        for (let f = 0; f <= 8; f++) {
+          const t = (f / 8) * life;
+          frames.push({
+            transform: `translate(${x0 + vx * t}px, ${y0 + vy * t + 0.5 * g * t * t}px) scale(${1 - (0.5 * f) / 8})`,
+            opacity: f < 5 ? 1 : 1 - (f - 4) / 4,
+          });
+        }
+        c.animate(frames, { duration: life * 1000, easing: "linear" }).onfinish = () => c.remove();
+      }
+    },
+  };
 }
 
 // where her window should be so the pointer is at her body
@@ -564,22 +675,33 @@ function setFollowing(on) {
   if (on && (walk || chase) && !outing) stopWalk();
   if (on) strollOn = null;
 }
-let atHead = 0; // how many checks in a row the cucumber's been at her head
-// (given from the menu, the pointer is still on her: she only takes it once
-// it's been somewhere else and then held to her head; clicking her works at once)
-let headArmed = false;
+// Held close to her while she sits there, she waits a moment for it, then
+// reaches for it with a paw (the one on its side), and again now and then
+// while you dawdle (see brainTick). Coming close, she perks up.
+let nearSince = 0, nextNudge = 0, nudges = 0;
+function cucumberNear() {
+  const p = cursorHere(), h = headCentre();
+  if (!p || !h || !cursor.seen) return false;
+  // (she sits down up to FOLLOW_STOP from it, measured to her chest: that counts)
+  return Math.hypot(p[0] - h[0], p[1] - h[1]) < 200 * size;
+}
 setInterval(async () => {
-  if (!following || brainPaused || !canTreat()) return;
-  // held to her head a moment: she takes it
-  const there = cucumberAtHead();
-  if (!there) headArmed = true;
-  atHead = headArmed && there && !held && !press && !drag && !walkStarting ? atHead + 1 : 0;
-  if (atHead >= 2) return void ((atHead = 0), feed());
+  if (!following || brainPaused || !canTreat()) return void (nearSince = 0);
+  const near = !walk && !walkStarting && !held && !drag && !cat.letterAt && cat.pose === "sit" && cucumberNear();
+  if (near && !nearSince) {
+    nearSince = Date.now();
+    nextNudge = nearSince + rand(3200, 4500);
+    nudges = 0;
+    if (Date.now() > lockedUntil) {
+      cat.bump(0.18);
+      cat.setState(cat.state, { ...cucumberLook(), eye: 1.12, earL: -9, earR: -9, saccade: 0 });
+    }
+  } else if (!near && nearSince && cat.state !== "sit-paw") nearSince = 0;
   // with the letter down or open she stays with it (and looks at it)
   if (cat.letterAt) return;
   // sitting near it, her eyes follow it about
   if (!walk && !held && Date.now() > lockedUntil && (cat.state === "sit" || cat.state === "sit-playful") && Math.random() < 0.5) {
-    cat.setState(cat.state, { ...cucumberLook(), saccade: 0.2 });
+    cat.setState(cat.state, { ...cucumberLook(), ...(nearSince ? { eye: 1.12, earL: -9, earR: -9 } : {}), saccade: 0.2 });
   }
   if (walk || walkStarting || held || press || drag || chase || outing || (Date.now() < lockedUntil && !dozing)) return;
   const to = followTarget();
@@ -1495,7 +1617,7 @@ async function release(e) {
   } else if (press && e.type === "pointerup") {
     press = null;
     // with the cucumber out, a click gives it to her (a letter comes first)
-    if (following && canTreat()) feed();
+    if (following && canTreat()) feed([e.clientX, e.clientY]);
     else pet(e.clientX);
   }
   press = null;

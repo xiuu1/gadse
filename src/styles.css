@@ -22,6 +22,12 @@ body {
 
 /* the browser preview's cucumber on the pointer (in the app it's a window of its own) */
 .cucumber { position: fixed; left: 0; top: 0; width: 64px; height: 64px; pointer-events: none; z-index: 10; }
+.cucumber img, .meal img { display: block; width: 64px; height: 64px; transform-origin: 30px 30px; }
+
+/* the slice she's eating (main.js mealSlice), and the crumbs off it */
+.meal { position: fixed; left: 0; top: 0; width: 64px; height: 64px; pointer-events: none; z-index: 5; transform-origin: 30px 30px; }
+.crumb { position: fixed; left: -2px; top: -2px; width: 4px; height: 4px; border-radius: 50%; background: #dcefb9; pointer-events: none; z-index: 6; }
+.crumb.skin { background: #3f7a37; }
 
 /* only painted parts of the cat take the mouse; the empty svg box doesn't */
 .cat { width: 100%; height: 100%; display: block; overflow: visible; pointer-events: none; }

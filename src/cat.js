@@ -17,7 +17,8 @@
 //   cat.setFacing(dir, steep), cat.setPace(pxPerSec)   (walking; the other side-on poses face that way too)
 //   cat.yawn() (sitting or lying; false if she can't right now)
 //   cat.smack() (asleep: smacks her lips; false if she's awake)
-//   cat.chew(n) (sitting, awake: munches something; how long it takes in s, or false)
+//   cat.chew(n, onBite?) (sitting, awake: munches something; how long it takes in s, or false;
+//     onBite(i, n) as each chew snaps shut), cat.mouth() (where her mouth is: [x, y, scale] page px)
 //   cat.setLetter(bool, instant?), cat.dropLetter(), cat.pickUpLetter()   (a letter in her mouth / on the floor)
 //   cat.openLetter(text, room?), cat.placeLetter(room), cat.closeLetter(), cat.letterAt, cat.letterPart(el)   (the note above her)
 //   cat.blink(), cat.twitchEar(), cat.bump(), cat.skid(), cat.heart(side), cat.dream(n), cat.setFangs(bool)
@@ -69,6 +70,7 @@
     bounce: 1, // walking: how springy the step is (foot lift, bob, head nod)
     scratch: 0, // sitting: 1 = front legs up against the screen, scratching
     paw: 0, // sitting: 1 = one paw does a stroke or two, lower down (then rests)
+    pawSide: 0, // which paw that is: -1 her left on the screen, 1 the right, 0 either
     stretch: 0, // crouch pose: 1 = a big stretch (front legs far forward, rump up)
     run: 0, // walking: 1 = galloping (long strides, legs working in pairs)
     haunch: 0, // crouching: 1 = gathering herself, about to run off
@@ -1294,6 +1296,7 @@
     // smacking her lips in her sleep: a few little chews, also a one-off.
     // smack = { t0, chews: [{ at, dur, big }], end } while it plays
     let smack = null, chew = 0; // chew: how open the mouth is this frame (0..1)
+    let mouthAt = null; // where her mouth is (in her face's coordinates), see mouth()
 
     let stateT = 0; // when she last changed state
     function setTargets(name, overrides) {
@@ -1338,11 +1341,18 @@
       chew = 0;
       if (!smack) return;
       const s = frozen.smack != null ? frozen.smack : t - smack.t0;
-      if (s >= smack.end || (!smack.awake && cur.closed < 0.5)) { smack = null; return; }
-      for (const c of smack.chews) {
+      if (s >= smack.end || (!smack.awake && cur.closed < 0.5)) {
+        // (frames few and far between: no bite is skipped)
+        if (smack.onBite && s >= smack.end) smack.chews.forEach((c, i) => { if (!c.bit) { c.bit = true; smack.onBite(i, smack.chews.length); } });
+        smack = null;
+        return;
+      }
+      smack.chews.forEach((c, i) => {
         const p = (s - c.at) / c.dur;
         if (p > 0 && p < 1) chew = Math.max(chew, c.big * smooth(0, 0.5, p) * (1 - smooth(0.55, 1, p)));
-      }
+        // (eating: each bite is taken as the mouth snaps shut, see onBite)
+        if (smack.onBite && !c.bit && p >= 0.6) { c.bit = true; smack.onBite(i, smack.chews.length); }
+      });
     }
 
     // scratching, the rhythm of it: the paws take turns, each reaching up,
@@ -1381,7 +1391,7 @@
           scr.on = true;
           scr.mode = want;
           scr.done = false;
-          scr.one = scr.who = Math.random() < 0.5 ? 0 : 1;
+          scr.one = scr.who = target.pawSide ? (target.pawSide < 0 ? 0 : 1) : Math.random() < 0.5 ? 0 : 1;
           // both paws go up onto the glass first (just the one, for a paw)
           scr.paws = [0, 1].map(() => Object.assign(newStroke(), { t0: -1e3 }));
           scr.left = want === "paw" ? (Math.random() < 0.55 ? 1 : 2) : 3 + Math.floor(Math.random() * 3);
@@ -2599,8 +2609,9 @@
         const on = Y.open > 0.015 || ch > 0.04;
         const M = R.mouth;
         M.g.style.display = on ? "" : "none";
+        const mx = YW.x + lookX * 0.6 + turn * 9, my = YW.y - YW.up * Y.raise + cur.eyeY * 0.5 + lookY * 0.4;
+        mouthAt = { face: R.face, x: mx, y: my };
         if (on) {
-          const mx = YW.x + lookX * 0.6 + turn * 9, my = YW.y - YW.up * Y.raise + cur.eyeY * 0.5 + lookY * 0.4;
           const m = ch > 0.04 ? mouthShape(P.smack.w, P.smack.h, ch) : mouthShape(YW.w, YW.h, Y.open);
           M.g.setAttribute("transform", `translate(${f2(mx)} ${f2(my)})`);
           // only a pixel or two open, it would be a thin red hairline: it fades in
@@ -2855,7 +2866,7 @@
       // awake, sitting, she munches something: n quick chews, her head
       // nodding along. Returns how long it takes (s), or false if she can't
       // right now (not sitting yet, held, yawning...)
-      chew(n = 6) {
+      chew(n = 6, onBite = null) {
         if (smack || yawn || held || fall.on || trans || shown !== "sit" || cur.closed > 0.4) return false;
         const chews = [];
         let at = 0;
@@ -2864,13 +2875,23 @@
           chews.push({ at, dur, big: rand(0.7, 1) * (i === n - 1 ? 0.6 : 1) });
           at += dur + rand(0.03, 0.12) + (i === 2 && Math.random() < 0.5 ? 0.35 : 0);
         }
-        smack = { t0: t, chews, end: at, awake: true };
+        smack = { t0: t, chews, end: at, awake: true, onBite };
         return at;
       },
       twitchEar() { earTwitch = 1; },
       // pulling up short: a puff of dust and a wobble
       skid(strength = 0.4) { puffDust(strength); sp.jiggle.v += 0.7 * strength; },
       bump(amount = 1) { sp.squash.v -= 1.6 * amount; },
+      // where her mouth is on the page right now (px), or null (no mouth in this pose)
+      mouth() {
+        const m = mouthAt && mouthAt.face.getScreenCTM();
+        if (!m) return null;
+        const r = svg.getBoundingClientRect(), s = svg.createSVGPoint();
+        s.x = mouthAt.x;
+        s.y = mouthAt.y;
+        const p = s.matrixTransform(m);
+        return [p.x, p.y, Math.hypot(m.a, m.b)];
+      },
       // a heart floats up from her (side: -1 left / 1 right, leans that way)
       heart(side = 0, delay = 0) {
         const P = POSES[pose];

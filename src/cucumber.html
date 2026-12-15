@@ -5,7 +5,8 @@
     <title>gadse – cucumber</title>
     <style>
       html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
-      img { display: block; width: 64px; height: 64px; user-select: none; -webkit-user-drag: none; }
+      /* (empty until it's out: a hidden window shows its last frame again when it's shown) */
+      img { display: block; width: 64px; height: 64px; user-select: none; -webkit-user-drag: none; transform-origin: 30px 30px; opacity: 0; }
     </style>
   </head>
   <body>
@@ -13,7 +14,33 @@
          cucumber"). This window is 64×64, transparent and click-through:
          away, it's hidden and parked far off the screen (park_cucumber in
          main.rs); out, the Rust side shows it and keeps it on the cursor
-         (watch_cursor), the tip at 42,40 in it. -->
+         (watch_cursor), the tip at 42,40 in it. It never just pops in or
+         out: it grows onto the cursor with a little overshoot, and shrinks
+         away with a twist before it's parked ("cucumber-anim": "in" /
+         "out"). Eaten ("gone"), it's empty at once: her page has drawn a
+         slice of its own right there and takes it to her mouth. The same
+         keyframes as the preview's (CUKE_IN / CUKE_OUT in main.js). -->
     <img src="cucumber.svg" alt="" />
+    <script>
+      const img = document.querySelector("img");
+      const IN = [
+        { transform: "scale(0.2) rotate(-40deg)", opacity: 0 },
+        { transform: "scale(1.14) rotate(6deg)", opacity: 1, offset: 0.6 },
+        { transform: "scale(0.96) rotate(-2deg)", opacity: 1, offset: 0.82 },
+        { transform: "scale(1) rotate(0deg)", opacity: 1 },
+      ];
+      const OUT = [
+        { transform: "scale(1) rotate(0deg)", opacity: 1 },
+        { transform: "scale(1.08) rotate(-4deg)", opacity: 1, offset: 0.25 },
+        { transform: "scale(0.1) rotate(35deg)", opacity: 0 },
+      ];
+      function play(kind) {
+        img.getAnimations().forEach((a) => a.cancel());
+        if (kind === "in") img.animate(IN, { duration: 340, easing: "ease-out", fill: "forwards" });
+        else if (kind === "out") img.animate(OUT, { duration: 220, easing: "ease-in", fill: "forwards" });
+        // (gone: the cancel left it empty)
+      }
+      if (window.__TAURI__) window.__TAURI__.event.listen("cucumber-anim", ({ payload }) => play(payload));
+    </script>
   </body>
 </html>

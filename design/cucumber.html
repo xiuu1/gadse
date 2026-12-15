@@ -1,0 +1,113 @@
+<!doctype html>
+<!-- Dev-only: the cucumber on the pointer, a few minimal designs to choose from.
+     Each is a 64×64 svg like src/cucumber.svg: the pointer's tip at 42,40, the
+     middle of the slice at about 30,30 (main.js mealSlice flies it into her
+     mouth by that). Shown big, at real size on the pointer over a few
+     backgrounds, and next to her. D is src/cucumber.svg. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>gadse – cucumber designs</title>
+    <link rel="stylesheet" href="../src/styles.css" />
+    <style>
+      html, body { overflow: auto; background: #e9e6e1; font: 13px system-ui, sans-serif; color: #3a332c; }
+      h1 { font-size: 18px; font-weight: 600; margin: 18px 20px 4px; }
+      p.lead { margin: 0 20px 14px; color: #6b6158; max-width: 760px; }
+      .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; padding: 0 16px 24px; }
+      .card { background: #f6f4f0; border-radius: 12px; padding: 14px; }
+      .card h2 { margin: 0 0 2px; font-size: 15px; font-weight: 600; }
+      .card h2 b { display: inline-block; width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 50%; background: #3a332c; color: #f6f4f0; font-size: 12px; margin-right: 6px; }
+      .card .note { color: #7a6f65; margin: 0 0 10px; min-height: 2.6em; }
+      .row { display: flex; gap: 8px; align-items: center; }
+      .big { width: 128px; height: 128px; background: #fffaf2; border-radius: 10px; flex: none; }
+      .big svg { width: 128px; height: 128px; display: block; }
+      .bg { position: relative; width: 82px; height: 60px; border-radius: 8px; overflow: hidden; flex: none; }
+      .bg .c { position: absolute; left: 0; top: -6px; width: 64px; height: 64px; }
+      .bg .arrow { position: absolute; left: 42px; top: 34px; width: 12px; height: 19px; }
+      .light { background: #f3f3f3; }
+      .dark { background: #1f2329; }
+      .wall { background: linear-gradient(135deg, #5e7fa8, #c08aa0 60%, #e7b07a); }
+      .green { background: #3b6b45; }
+      .stack { display: grid; grid-template-columns: 82px 82px; gap: 6px; }
+      .with { margin-top: 10px; display: flex; gap: 10px; align-items: flex-end; }
+      .with .cat-box { position: relative; width: 150px; height: 140px; background: #dfe6ee; border-radius: 10px; overflow: hidden; }
+      .with .cat-box .art { position: absolute; left: -38px; top: -18px; width: 180px; height: 192px; }
+      .with .cat-box .c { position: absolute; left: 100px; top: 40px; width: 64px; height: 64px; }
+      .with .cat-box .arrow { position: absolute; left: 142px; top: 74px; width: 12px; height: 19px; }
+    </style>
+  </head>
+  <body>
+    <h1>The cucumber on the pointer</h1>
+    <p class="lead">Each one is a single 64×64 svg (the pointer's tip at 42,40), flat shapes, no outlines unless it says so. Shown big, at real size on the pointer over a light, dark, colourful and green background, and held up to her. D is the one in use.</p>
+    <div class="grid" id="grid"></div>
+
+    <script src="../src/cat.js"></script>
+    <script>
+      const SKIN = "#3f7a37", SKIN_DARK = "#2f5e2b", FLESH = "#d8edb2", FLESH_IN = "#e6f3cc", SEED = "#bcd98a";
+      const svg = (body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">${body}</svg>`;
+      const DESIGNS = [
+        {
+          id: "A", name: "The old one", note: "The first slice: tipped toward us, a sliver of thickness, three seed lobes and six seeds. The busiest.",
+          svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"> <g transform="rotate(-18 30 30)"> <ellipse cx="30" cy="32.6" rx="14" ry="12" fill="#2f5e2b" /> <ellipse cx="30" cy="30" rx="14" ry="12" fill="#3f7a37" /> <ellipse cx="30" cy="30" rx="12.4" ry="10.5" fill="#cfe6a4" /> <ellipse cx="30" cy="30" rx="10.6" ry="8.9" fill="#dcefb9" /> <g fill="#c4df93"> <ellipse cx="30" cy="26.2" rx="2.6" ry="3.4" /> <ellipse cx="26.5" cy="32" rx="3.1" ry="2.7" transform="rotate(-30 26.5 32)" /> <ellipse cx="33.5" cy="32" rx="3.1" ry="2.7" transform="rotate(30 33.5 32)" /> </g> <g fill="#f5f8e6"> <ellipse cx="29.2" cy="25.6" rx="0.7" ry="1.2" transform="rotate(12 29.2 25.6)" /> <ellipse cx="30.9" cy="26.8" rx="0.7" ry="1.2" transform="rotate(-12 30.9 26.8)" /> <ellipse cx="25.6" cy="31.4" rx="0.7" ry="1.2" transform="rotate(-62 25.6 31.4)" /> <ellipse cx="27.6" cy="33.1" rx="0.7" ry="1.2" transform="rotate(-58 27.6 33.1)" /> <ellipse cx="34.4" cy="31.4" rx="0.7" ry="1.2" transform="rotate(62 34.4 31.4)" /> <ellipse cx="32.4" cy="33.1" rx="0.7" ry="1.2" transform="rotate(58 32.4 33.1)" /> </g> </g> </svg>`,
+        },
+        {
+          id: "B", name: "Coin", note: "Just a round slice face-on: a green ring and the pale flesh. Two shapes.",
+          svg: svg(`<circle cx="30" cy="30" r="13.5" fill="${SKIN}"/><circle cx="30" cy="30" r="11" fill="${FLESH}"/>`),
+        },
+        {
+          id: "C", name: "Coin with seeds", note: "The coin, with three tiny seeds in a triangle so it reads as cucumber, not lime.",
+          svg: svg(`<circle cx="30" cy="30" r="13.5" fill="${SKIN}"/><circle cx="30" cy="30" r="11" fill="${FLESH}"/>
+            <g fill="${SEED}"><circle cx="30" cy="25.6" r="1.6"/><circle cx="26.2" cy="32.2" r="1.6"/><circle cx="33.8" cy="32.2" r="1.6"/></g>`),
+        },
+        {
+          id: "D", name: "Tipped (in use)", note: "Now src/cucumber.svg. Tipped toward us like now, but only three shapes: the thickness, the skin, the flesh. No seeds.",
+          svg: svg(`<g transform="rotate(-18 30 30)"><ellipse cx="30" cy="33" rx="14" ry="11" fill="${SKIN_DARK}"/><ellipse cx="30" cy="30" rx="14" ry="11" fill="${SKIN}"/><ellipse cx="30" cy="30" rx="12" ry="9.2" fill="${FLESH}"/></g>`),
+        },
+        {
+          id: "E", name: "Tipped, soft middle", note: "Tipped, with the pale middle where the seeds are as one soft blob. Four shapes.",
+          svg: svg(`<g transform="rotate(-18 30 30)"><ellipse cx="30" cy="33" rx="14" ry="11" fill="${SKIN_DARK}"/><ellipse cx="30" cy="30" rx="14" ry="11" fill="${SKIN}"/><ellipse cx="30" cy="30" rx="12" ry="9.2" fill="${FLESH}"/><ellipse cx="30" cy="30" rx="5.4" ry="4.2" fill="${FLESH_IN}"/></g>`),
+        },
+        {
+          id: "F", name: "Half moon", note: "A half slice, round side down, the skin a band along the curve.",
+          svg: svg(`<g transform="rotate(-14 30 30)"><path d="M15 27 A15 15 0 0 0 45 27 Z" fill="${SKIN}"/><path d="M17.6 27 A12.4 12.4 0 0 0 42.4 27 Z" fill="${FLESH}"/></g>`),
+        },
+        {
+          id: "G", name: "Stick", note: "A cucumber stick: a long rounded bar, skin along one side. Reads well even very small.",
+          svg: svg(`<g transform="rotate(-38 30 30)"><rect x="12" y="24.5" width="36" height="11" rx="5.5" fill="${FLESH}"/><path d="M17.5 24.5 H42.5 A5.5 5.5 0 0 1 48 30 V30 H12 A5.5 5.5 0 0 1 17.5 24.5 Z" fill="${SKIN}"/></g>`),
+        },
+        {
+          id: "H", name: "Sticker coin", note: "The coin with a thin cream rim, the same sticker edge the cat has. Shows up on any background.",
+          svg: svg(`<circle cx="30" cy="30" r="15.2" fill="#fffaf2"/><circle cx="30" cy="30" r="13.5" fill="${SKIN}"/><circle cx="30" cy="30" r="11" fill="${FLESH}"/>
+            <g fill="${SEED}"><circle cx="30" cy="25.6" r="1.6"/><circle cx="26.2" cy="32.2" r="1.6"/><circle cx="33.8" cy="32.2" r="1.6"/></g>`),
+        },
+        {
+          id: "I", name: "Little cucumber", note: "A whole tiny cucumber, cut end toward the pointer: a dark bean and a pale oval.",
+          svg: svg(`<g transform="rotate(-32 30 30)"><rect x="10" y="23" width="38" height="14" rx="7" fill="${SKIN}"/><ellipse cx="44" cy="30" rx="4" ry="6.6" fill="${FLESH}"/></g>`),
+        },
+      ];
+      const ARROW = `<svg class="arrow" viewBox="0 0 12 19"><path d="M0.5 0.5 V15.5 L4.2 12 L6.6 17.8 L8.8 16.9 L6.5 11.3 H11.3 Z" fill="#fff" stroke="#000" stroke-width="1"/></svg>`;
+      const url = (d) => (d.svg ? "data:image/svg+xml," + encodeURIComponent(d.svg) : "../src/cucumber.svg");
+
+      const grid = document.getElementById("grid");
+      for (const d of DESIGNS) {
+        const u = url(d);
+        const card = document.createElement("div");
+        card.className = "card";
+        card.innerHTML = `
+          <h2><b>${d.id}</b>${d.name}</h2>
+          <p class="note">${d.note}</p>
+          <div class="row">
+            <div class="big"><img src="${u}" style="width:128px;height:128px;display:block" alt=""></div>
+            <div class="stack">
+              ${["light", "dark", "wall", "green"].map((b) => `<div class="bg ${b}"><img class="c" src="${u}" alt="">${ARROW}</div>`).join("")}
+            </div>
+          </div>
+          <div class="with">
+            <div class="cat-box"><div class="art"></div><img class="c" src="${u}" alt="">${ARROW}</div>
+          </div>`;
+        grid.appendChild(card);
+        GadseRig.create(card.querySelector(".art"), { state: "sit-playful" });
+      }
+    </script>
+  </body>
+</html>

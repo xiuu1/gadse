@@ -5,7 +5,7 @@ use std::{
     fs,
     path::PathBuf,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Mutex,
     },
     time::Duration,
@@ -414,7 +414,7 @@ fn menu_pick(app: AppHandle, id: String) {
             let (_, no_treat) = *MENU_FOR.lock().unwrap();
             let out = CUCUMBER.load(Ordering::Relaxed);
             if out || !no_treat {
-                set_cucumber(&app, !out);
+                set_cucumber(&app, !out, false);
             }
             return;
         }
@@ -644,17 +644,41 @@ fn surfaces() -> Vec<[i32; 3]> {
 /// Whether the cucumber is out (on the cursor): then she follows it, and she's
 /// told where it is all the time.
 static CUCUMBER: AtomicBool = AtomicBool::new(false);
+/// Whether its window is on the cursor: a little longer than it's out, while
+/// it shrinks away there (cucumber.html animates it in and out).
+static CUCUMBER_SHOWN: AtomicBool = AtomicBool::new(false);
+/// Counts every out and away, so a put-away that's overtaken by the next one
+/// doesn't park it.
+static CUCUMBER_GEN: AtomicU64 = AtomicU64::new(0);
+/// How long it shrinks away on the cursor before it's parked (a touch longer
+/// than cucumber.html's animation, so it has painted itself empty).
+const CUCUMBER_OUT_MS: u64 = 260;
+/// Eaten: the page draws a slice of its own right where it was (and takes it
+/// to her mouth); this one is gone at once, parked as soon as it has painted
+/// itself empty.
+const CUCUMBER_GONE_MS: u64 = 60;
 
-/// Out or away: the page hears about it ("cucumber": bool); the watch_cursor
-/// thread puts its window on the cursor. Away, it's hidden (see park_cucumber).
+/// Out or away: the page hears about it ("cucumber": bool), and so does the
+/// cucumber's own page ("cucumber-anim": "in" | "out" | "gone"); the
+/// watch_cursor thread puts its window on the cursor. Away, it shrinks away
+/// and is then hidden (see park_cucumber). instant: she took it.
 /// An open menu is redrawn, so its row says give or put away as it is now
 /// (she can eat it while the menu's still open).
-fn set_cucumber(app: &AppHandle, out: bool) {
-    CUCUMBER.store(out, Ordering::Relaxed);
-    if !out {
-        if let Some(window) = app.get_webview_window("cucumber") {
-            park_cucumber(&window);
-        }
+fn set_cucumber(app: &AppHandle, out: bool, instant: bool) {
+    let was = CUCUMBER.swap(out, Ordering::Relaxed);
+    let gen = CUCUMBER_GEN.fetch_add(1, Ordering::Relaxed) + 1;
+    if out {
+        CUCUMBER_SHOWN.store(true, Ordering::Relaxed);
+        let _ = app.emit_to("cucumber", "cucumber-anim", "in");
+    } else if was || CUCUMBER_SHOWN.load(Ordering::Relaxed) {
+        let _ = app.emit_to("cucumber", "cucumber-anim", if instant { "gone" } else { "out" });
+        let wait = if instant { CUCUMBER_GONE_MS } else { CUCUMBER_OUT_MS };
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(wait));
+            if CUCUMBER_GEN.load(Ordering::Relaxed) == gen {
+                CUCUMBER_SHOWN.store(false, Ordering::Relaxed);
+            }
+        });
     }
     let _ = app.emit_to("main", "cucumber", out);
     if MENU_OPEN.load(Ordering::Relaxed) {
@@ -662,10 +686,11 @@ fn set_cucumber(app: &AppHandle, out: bool) {
     }
 }
 
-/// Called from the page: she ate it, or it's put away (she fell asleep, ...).
+/// Called from the page: she ate it (instant), or it's put away (she fell
+/// asleep, ...).
 #[tauri::command]
-fn cucumber(app: AppHandle, out: bool) {
-    set_cucumber(&app, out);
+fn cucumber(app: AppHandle, out: bool, instant: Option<bool>) {
+    set_cucumber(&app, out, instant.unwrap_or(false));
 }
 
 /// The cucumber's window is CUCUMBER_SIZE logical px square; the cursor's tip
@@ -770,15 +795,17 @@ fn watch_cursor(app: AppHandle) {
         let mut scale = 1.0;
         let mut pressed = false; // (a mouse button was down, see menu_click_outside)
         loop {
-            let quick = CUCUMBER.load(Ordering::Relaxed) || MENU_OPEN.load(Ordering::Relaxed);
+            let quick = CUCUMBER_SHOWN.load(Ordering::Relaxed) || MENU_OPEN.load(Ordering::Relaxed);
             std::thread::sleep(if quick { TICK_CUCUMBER } else { TICK });
             let out = CUCUMBER.load(Ordering::Relaxed);
+            let shown = CUCUMBER_SHOWN.load(Ordering::Relaxed);
             let Some((cursor, rect)) = cursor_and_window(&app, &window) else { continue };
             menu_click_outside(&app, cursor, &mut pressed);
-            // the cucumber stays on the cursor; put away, it's parked (here too,
-            // in case it was put back on the cursor just as it was put away)
+            // the cucumber stays on the cursor (while it's out, and while it
+            // shrinks away); gone, it's parked (here too, in case it was put
+            // back on the cursor just as it was put away)
             if let Some(treat) = &treat {
-                if out {
+                if shown {
                     if placed.is_none() {
                         scale = treat.scale_factor().unwrap_or(1.0);
                     }
