@@ -144,7 +144,8 @@ function brainTick() {
       tailAmp: 3 + Math.min(3, nudges) * 1.5, tailSpeed: 0.8 + Math.min(3, nudges) * 0.35,
     });
   }
-  if (following) return feel(Math.random() < 0.45 ? "sit-playful" : "sit", rand(1500, 3500), { ...cucumberLook(), ...(nearSince ? { eye: 1.12, earL: -9, earR: -9 } : {}), saccade: 0.2 });
+  // (held close, she's not kept watching past when the paw is due)
+  if (following) return feel(Math.random() < 0.45 ? "sit-playful" : "sit", nearSince ? Math.max(300, Math.min(rand(1500, 3500), nextNudge - now)) : rand(1500, 3500), { ...cucumberLook(), ...(nearSince ? { eye: 1.12, earL: -9, earR: -9 } : {}), saccade: 0.2 });
 
   // done playing on her back: she sits up (never straight into lying)
   if (onBack()) return feel("sit", rand(4000, 8000));
@@ -692,8 +693,10 @@ setInterval(async () => {
   const near = !walk && !walkStarting && !held && !drag && !cat.letterAt && cat.pose === "sit" && cucumberNear();
   if (near && !nearSince) {
     nearSince = Date.now();
-    nextNudge = nearSince + rand(3200, 4500);
+    nextNudge = nearSince + rand(1400, 2000);
     nudges = 0;
+    // (whatever she was in the middle of watching ends by then)
+    stateUntil = Math.min(stateUntil, nextNudge);
     if (Date.now() > lockedUntil) {
       cat.bump(0.18);
       cat.setState(cat.state, { ...cucumberLook(), eye: 1.12, earL: -9, earR: -9, saccade: 0 });
