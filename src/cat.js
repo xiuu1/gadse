@@ -1144,8 +1144,6 @@
       const inner = el("g", {}, g);
       const paper = el("g", {}, inner);
       el("path", { class: "note-paper", d: paperPath(W, H) }, paper);
-      // it was folded once, across the middle
-      el("path", { class: "note-crease", d: `M${-W / 2 + 5} 0.5 L${W / 2 - 5} -0.5` }, paper);
       const words = el("g", { class: "note-words" }, inner);
       const txt = el("text", { class: "note-text", x: -W / 2 + 15, y: -H / 2 + 28 }, words);
       lines.forEach((l, i) => {

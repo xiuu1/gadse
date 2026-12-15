@@ -75,7 +75,6 @@ body {
 /* the letter on the floor and the open note can be clicked */
 .cat .note-layer .floor-letter, .cat .note-layer .floor-letter *, .cat .note-layer .note, .cat .note-layer .note * { pointer-events: all; cursor: pointer; }
 .cat .note-paper { fill: #f6f2e9; }
-.cat .note-crease { fill: none; stroke: #ddd5c8; stroke-width: 1.2; stroke-linecap: round; }
 /* scribbled: a handwriting face where there is one, in her ink */
 .cat .note-text {
   fill: var(--ink);
