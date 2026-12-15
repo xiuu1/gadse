@@ -93,7 +93,7 @@ function brainTick() {
   if (!brainPaused) fangTick();
   // animation frames can pause while the window is hidden: don't stay stuck mid-walk
   if (walk && performance.now() - walk.last > 3000) stopWalk();
-  if (intro || held || brainPaused || walk || walkStarting || chase || outing || now < lockedUntil) return;
+  if (intro || held || brainPaused || walk || walkStarting || chase || outing || floating || now < lockedUntil) return;
 
   if (sleeping) {
     if (mood.energy >= 1) wakeUp(false);
@@ -171,6 +171,11 @@ function brainTick() {
   // rarely she goes off for a while and comes back with a letter
   if (roam && lettersAllowed && mood.energy > 0.5 && now - lastOuting > OUTING_GAP && Math.random() < 0.05) {
     startOuting();
+    return;
+  }
+  // rarer still, she puffs up into a ball and floats off for a bit
+  if (roam && !cat.letterAt && mood.energy > 0.4 && now - lastFloat > FLOAT_GAP && Math.random() < 0.0005) {
+    startFloat();
     return;
   }
   // feeling lively, she sometimes spots something and chases after it, or
@@ -486,7 +491,7 @@ const CUKE_OUT = [
 // out or away (from the menu, or here: eaten, refused)
 // whether she can take a cucumber now: not asleep, not still in her parcel,
 // not off for a letter or with one in her mouth
-const canTreat = () => !sleeping && !intro && !outing && cat.letterAt !== "mouth";
+const canTreat = () => !sleeping && !intro && !outing && !floating && cat.letterAt !== "mouth";
 function setCucumber(out, instant = false) {
   // she can't have it: it's put straight away
   if (out && !canTreat()) return putCucumberAway();
@@ -1202,6 +1207,156 @@ function leaveMarks() {
   })();
 }
 
+// ---------------------------------------------------------------------------
+// Floating off as a ball: now and then (rarely) she puffs up into one round
+// ball with her ears and little legs, tips over backwards (legs first) and
+// floats up upside down, not quite how she'd like it: she looks down at the
+// ground she's leaving, her legs wiggling, and now and then wriggles to get
+// back down, which pulls her down a bit, but up she goes. At some point the
+// air goes out of her: she tips back over and drops back down to where she
+// was, landing like being let go. A click lets the air out too.
+// ---------------------------------------------------------------------------
+let floating = null; // { phase: "up" | "down", x0, y0, x, y, vy, top, sim, liftAt, popAt, topEnd, tugAt, tug, last } (times: s on her own clock)
+let lastFloat = Date.now();
+const FLOAT_GAP = 8 * 60 * 60_000; // at least this long between two rides (and from start-up): very rare
+
+async function startFloat() {
+  if (floating || held || intro || sleeping || lying() || onBack()) return;
+  stopWalk();
+  if (outing) cancelOuting();
+  if (cat.letterAt) cat.clearLetter();
+  const b = (floating = { phase: "up" });
+  lastFloat = Date.now();
+  feel("ball", 1e9);
+  cat.setBall(true);
+  await mover.begin();
+  const bounds = await walkBounds(true);
+  if (floating !== b) return;
+  leaveMarks(); // (hearts in the air stay where they are)
+  b.x0 = b.x = mover.x;
+  b.y0 = b.y = mover.y;
+  // no set height: up she goes until the air goes out. Only the top of the
+  // screen stops her (her feet, sticking up off the ball, stay on it: they
+  // reach about 30 px higher than the top of her box)
+  b.top = bounds ? bounds.minY - 30 * size : b.y0 - 400;
+  b.bounds = bounds;
+  b.vy = 0;
+  b.last = performance.now();
+  requestAnimationFrame(floatStep);
+}
+
+function floatStep(now) {
+  const b = floating;
+  if (!b || b.phase !== "up") return;
+  // (her own clock: a slow frame slows the whole ride down, not just the rise)
+  const dt = Math.min(0.1, (now - b.last) / 1000);
+  b.last = now;
+  b.sim = (b.sim || 0) + dt;
+  // she swells on the spot first; once she's round and over, up she goes,
+  // slowly at first, then steadily, easing off a little the longer she's up.
+  // There's no ceiling: she rises until the air goes out of her (only right
+  // at the top of the screen does she glide to a stop, and then it goes soon).
+  //
+  // tipping over, she's surprised, once (then calm again, if not happy about it)
+  if (!b.surprised && cat.ball > 0.68) {
+    b.surprised = true;
+    feel("ball", 1e9, { eye: 1.16, spark: 1, earL: 30, earR: 28 });
+    setTimeout(() => { if (floating === b && b.phase === "up") feel("ball", 1e9); }, 900);
+  }
+  const lift = b.liftAt != null || cat.ball > 0.85 ? 1 : 0;
+  if (lift && b.liftAt == null) {
+    b.liftAt = b.sim;
+    b.popAt = b.sim + rand(7, 14); // how long the ride lasts
+    b.tugAt = b.sim + rand(1.5, 2.6);
+  }
+  const up = lift ? b.sim - b.liftAt : 0;
+  // Everything here eases (nothing is ever stopped or kicked from one frame
+  // to the next, which shows as a hitch), and she never goes back down
+  const room = clamp01(Math.tanh((b.y - b.top) / (60 * size))); // (only near the top of the screen)
+  const speed = 42 * (0.5 + 0.5 * size) * clamp01(0.3 + up / 3) * (1 - 0.3 * clamp01(up / 20));
+  const want = -lift * speed * room;
+  b.vy += (want - b.vy) * (1 - Math.exp(-dt * 1.8));
+  // a wriggle to get back down: for a moment she rises more slowly (her legs
+  // kick, the ball wobbles), but she never stops or sinks
+  if (lift && b.sim >= b.tugAt && b.y0 - b.y > 30 * size) {
+    b.tugAt = b.sim + rand(2.6, 4.8);
+    b.tug = { t: 0, len: rand(0.7, 0.9), pull: rand(45, 60) * size };
+    cat.ballTug(rand(0.7, 1.2)); // (her face stays as it is)
+  }
+  if (b.tug) {
+    b.tug.t += dt;
+    const p = b.tug.t / b.tug.len;
+    if (p >= 1) b.tug = null;
+    else b.vy = Math.min(b.vy + b.tug.pull * Math.sin(Math.PI * p) * dt, want * 0.35);
+  }
+  b.y += b.vy * dt;
+  if (b.y > b.y0) { b.y = b.y0; b.vy = Math.min(b.vy, 0); }
+  // drifting a touch to the side, as things in the air do
+  const drift = lift * 26 * size * Math.sin(up * 0.45) * clamp01((b.y0 - b.y) / (120 * size));
+  b.x = b.x0 + drift;
+  if (b.bounds) b.x = clamp(b.x, b.bounds.min, b.bounds.max);
+  moveCat(b.x, b.y);
+  // the ride's over (or she's glided to a stop at the top of the screen)
+  if (lift && b.topEnd == null && room < 0.2) b.topEnd = b.sim + rand(0.5, 1.2);
+  if (lift && (b.sim >= b.popAt || b.sim >= (b.topEnd ?? Infinity))) return void dropFloat();
+  requestAnimationFrame(floatStep);
+}
+
+// the air goes out of her: she coasts to a stop as she turns back over, then
+// drops a little way and lands right there, wherever that is on the screen
+// (never below where she started)
+async function dropFloat() {
+  const b = floating;
+  if (!b || b.phase !== "up") return;
+  b.phase = "down";
+  cat.setBall(false);
+  feel("sit", 1e9);
+  // (if it went before she got going, she just stays where she is)
+  if (b.y == null) return void landed(b);
+  // turning back over, she still drifts up a little, slowing to a stop
+  const coast = (now) => {
+    if (floating !== b) return;
+    const dt = Math.min(0.1, (now - b.last) / 1000);
+    b.last = now;
+    b.vy *= Math.exp(-dt * 7);
+    b.y += b.vy * dt;
+    moveCat(b.x, b.y);
+    if ((b.coast = (b.coast || 0) + dt) < 0.32) return void requestAnimationFrame(coast);
+    // …and drops a little
+    const x = b.x, from = b.y;
+    const to = Math.min(b.y0, from + Math.round(rand(70, 120) * size));
+    const dy = Math.round(to - from);
+    mover.x = x;
+    mover.y = to;
+    if (win) {
+      winInfo.x = Math.round(x * winInfo.scale);
+      winInfo.y = Math.round(to * winInfo.scale);
+    }
+    if (dy > 0) cat.fall(dy, (off) => mover.moveTo(x, to + off));
+    const fallMs = dy > 0 ? Math.sqrt((2 * dy) / 2400) * 1000 : 0;
+    setTimeout(() => landed(b, to < b.y0), fallMs + 150);
+  };
+  requestAnimationFrame(coast);
+}
+
+// down: she sits as if nothing happened. Up on the screen she's where she
+// floated to, not on anything (like after walking up there)
+function landed(b, up = false) {
+  if (floating !== b) return;
+  floating = null;
+  if (up) roamedUp = true;
+  lockedUntil = Date.now() + 900;
+  feel("sit", rand(4000, 7000));
+  refreshWindowInfo();
+}
+
+// picked up mid-air: the air's out of her at once, she's in your hand
+function endFloat() {
+  if (!floating) return;
+  floating = null;
+  cat.setBall(false);
+}
+
 // a yawn on top of whatever she's doing (sitting or lying). She doesn't
 // change pose until it's over, and doesn't yawn twice in a row.
 let lastYawn = 0;
@@ -1315,6 +1470,7 @@ const HELD_FACE = {
 
 function startHeld() {
   stopWalk();
+  endFloat();
   leaveMarks();
   // picked up: she snatches her letter back up; an open note is put away
   if (cat.letterAt === "floor") cat.pickUpLetter();
@@ -1619,6 +1775,9 @@ async function release(e) {
     endHeld();
     await mover.idle();
     refreshWindowInfo();
+  } else if (press && e.type === "pointerup" && floating) {
+    press = null;
+    dropFloat(); // a click lets the air out of her
   } else if (press && e.type === "pointerup") {
     press = null;
     // with the cucumber out, a click gives it to her (a letter comes first)
@@ -1682,6 +1841,7 @@ function devCommand(cmd) {
     case "state":
       // a walking state sends her on a real walk (even when roaming is off)
       if (arg === "walk-chase") return devCommand("chase");
+      if (arg === "ball") return devCommand("float"); // (the whole ride, not just her look)
       if (arg.startsWith("walk")) return devCommand(`walk:${arg}`);
       hold();
       show(arg);
@@ -1735,6 +1895,10 @@ function devCommand(cmd) {
       cat.clearLetter();
       upThen(() => startChase(arg));
       break;
+    case "float": // puffed up into a ball now, floats off (even when roaming is off); again: the air goes out
+      if (floating) dropFloat();
+      else upThen(() => startFloat());
+      break;
     case "outing": // off the screen now, back with a letter (even when roaming is off)
       cat.clearLetter();
       upThen(() => startOuting());
@@ -1778,6 +1942,7 @@ function startStats() {
       walking: !!walk && !chase,
       chase: chase ? { focus: "focusing", run: "chasing" }[chase.phase] : null,
       outing: outing ? { out: "walking off", away: "away", back: "coming back" }[outing.phase] : null,
+      float: floating ? { up: "floating up", down: "dropping" }[floating.phase] : null,
       letter: cat.letterAt,
       paused: brainPaused,
       fangs: fangPhase.on,
@@ -1805,6 +1970,7 @@ async function screenArea() {
 async function goHome() {
   if (!win) return;
   stopWalk();
+  if (floating) { endFloat(); feel("sit", 3000); }
   if (following) lockedUntil = Date.now() + 5000; // (stays a moment)
   roamedUp = false;
   leaveMarks();
@@ -1979,7 +2145,7 @@ async function centerIntro(me) {
     await win.show();
     watchCursor();
     if (await TAURI.core.invoke("is_dev")) startStats();
-    setInterval(() => { if (!drag && !walk) refreshWindowInfo(); }, 2000);
+    setInterval(() => { if (!drag && !walk && !floating) refreshWindowInfo(); }, 2000);
   }
   if (!introDone && !intro) startIntro();
   if (!intro) feel("sit", 3000);
@@ -1989,7 +2155,7 @@ async function centerIntro(me) {
 // handy for previewing: GadseDebug.cat.setState("lie-watch"), GadseDebug.mood.energy = 0.2,
 // GadseDebug.cucumber(true) (the preview has no menu)
 window.GadseDebug = {
-  mood, cat, dev: devCommand, intro: startIntro, get introNow() { return intro; }, get name() { return catName; }, walk: startWalk, get at() { return [mover.x, mover.y]; }, outing: startOuting, setSize,
+  mood, cat, dev: devCommand, intro: startIntro, get introNow() { return intro; }, get name() { return catName; }, walk: startWalk, get at() { return [mover.x, mover.y]; }, outing: startOuting, float: startFloat, dropFloat, get floating_() { return floating && floating.phase; }, setSize,
   chase: startChase, get chasing() { return chase && chase.phase; },
   get walking() { return !!walk; }, get following() { return following; }, cucumber: setCucumber, feed, get sleeping() { return sleeping; },
   get outing_() { return outing && outing.phase; }, get letter() { return cat.letterAt; },

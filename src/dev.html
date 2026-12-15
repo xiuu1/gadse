@@ -109,6 +109,7 @@
       <button data-cmd="pet">Pet</button>
       <button data-cmd="yawn">Yawn</button>
       <button data-cmd="smack">Smack (asleep)</button>
+      <button data-cmd="float">Float up as a ball (again: drop)</button>
     </div>
 
     <h2>Letter</h2>
@@ -202,7 +203,7 @@
         if (!statesBuilt && s.states) buildStates(s.states);
         $("s-pose").textContent = s.pose;
         $("s-statename").textContent = s.state;
-        $("s-state").textContent = [s.held && "held", s.walking && "walking", s.chase, s.outing && `outing: ${s.outing}`, s.letter && { mouth: "letter in her mouth", floor: "letter on the floor", open: "note open" }[s.letter], s.sleeping && "sleeping", s.paused && "brain paused"].filter(Boolean).join(", ") || "awake";
+        $("s-state").textContent = [s.held && "held", s.walking && "walking", s.chase, s.outing && `outing: ${s.outing}`, s.float && `ball: ${s.float}`, s.letter && { mouth: "letter in her mouth", floor: "letter on the floor", open: "note open" }[s.letter], s.sleeping && "sleeping", s.paused && "brain paused"].filter(Boolean).join(", ") || "awake";
         $("s-next").textContent = s.paused ? "paused" : `${Math.max(0, s.next).toFixed(1)} s`;
         for (const k of ["energy", "affection"]) {
           $(`s-${k}`).textContent = `${Math.round(s[k] * 100)}%`;

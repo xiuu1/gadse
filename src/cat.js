@@ -14,6 +14,7 @@
 //   cat.grab(clientX, clientY, target) before setHeld: where she's held
 //   cat.setHeld(bool), cat.setVelocity(vx, vy)   (px/s while held)
 //   cat.footDrop(), cat.fall(dy, onMove)   (letting go: she drops onto a spot below her feet)
+//   cat.setBall(bool), cat.ballTug(), cat.ball   (puffed up into a round ball that tips over backwards, 0..1)
 //   cat.setFacing(dir, steep), cat.setPace(pxPerSec)   (walking; the other side-on poses face that way too)
 //   cat.yawn() (sitting or lying; false if she can't right now)
 //   cat.smack() (asleep: smacks her lips; false if she's awake)
@@ -122,6 +123,10 @@
     // --- on her back, playing: paws in the air
     "back-play": { pose: "back", play: 1, eye: 1.04, rough: 0.9, earL: 2, earR: 2, tailAmp: 4, tailSpeed: 0.9, drift: 0.8, blinkEvery: 4, saccade: 0.6, breathe: 1.3 },
     "back-petted": { pose: "back", play: 0.6, happy: 1, purr: 1, earL: 8, earR: 8, tailAmp: 5, tailSpeed: 1.2, drift: 0.8, saccade: 0, breathe: 1.4 },
+    // puffed up into one round ball, tipped over backwards (upside down),
+    // floating off: not quite what she had in mind. Worried eyes on the
+    // ground she's leaving, ears out
+    ball: { pose: "sit", eye: 1.04, rough: 0.85, slant: 10, lookY: -3, earL: 24, earR: 20, tailAmp: 9, tailSpeed: 2.2, tailCurl: 2, drift: 0.3, blinkEvery: 2.8, saccade: 0.6, breathe: 1.6, breatheSpeed: 1.4 },
     held: { pose: "sit", eye: 1.16, rough: 0.7, spark: 1, drift: 0, blinkEvery: 20, saccade: 0, tailAmp: 1.5, tailSpeed: 0.8, tailBase: -86, tailCurl: -9, earL: 10, earR: 10 },
 
     // --- lying: made for the flat pose. The ear lies flat to the side most of
@@ -182,6 +187,14 @@
       // the right side down, so on screen it comes out flat on the floor
       body: "M-21 124 C -23 160, -30 196, -30 216 C -30 228, -25 231.8, -14 231.8 C -4 231.8, 4 230.6, 12 230.2 C 23 230, 30 229, 29.5 214 C 28 194, 22 160, 20 124 Z",
       bodyTop: 124,
+      // puffed up into a ball (cat.setBall): the body swells into one big
+      // round ball that her head sinks into, only the ears sticking out (the
+      // same five curves as the body, so it blends). ball: its middle and
+      // radius (scene px); legs: four little stubs on it, each a direction
+      // from its middle (x to the side, y up, z toward us)
+      ball: "M-16 43.4 C -63 51.7, -95.8 94.5, -91.6 142 C -88 183.5, -57 217.4, -16 224.6 C -5.4 226.5, 5.4 226.5, 16 224.6 C 57 217.4, 88 183.5, 91.6 142 C 95.8 94.5, 63 51.7, 16 43.4 Z",
+      ballAt: [120, 134, 92],
+      ballLegs: [[-0.34, -0.86, 0.38], [0.34, -0.86, 0.38], [-0.5, -0.8, -0.32], [0.5, -0.8, -0.32]],
       // the hidden neck: its top is deep inside the head (head coords, half
       // width w), its bottom deep inside the body (this far below bodyTop)
       neckJoin: { top: 12, w: 19, bottom: 22 },
@@ -790,6 +803,9 @@
     const limbs = (P.limbs || []).map(() => el("path", { class: "leg" }, bodySil));
     // dangling feet go behind the body, so they grow out from under it
     const feet = P.feet ? P.feet.x.map(() => bodySil.insertBefore(el("path", { class: "leg" }, bodySil), body)) : null;
+    // puffed up into a ball: four little legs on it (behind the ball, so they
+    // grow out of it, and go out of sight round the back of it)
+    const ballLegs = P.ballLegs ? P.ballLegs.map(() => bodySil.insertBefore(el("path", { class: "leg" }, bodySil), body)) : null;
 
     const head = el("g", { class: "head" }, dangle);
     const headSil = el("g", { class: "sil", filter: `url(#fur${id})` }, head);
@@ -864,7 +880,7 @@
       arms.sil = armSil;
     }
 
-    return { P, root, dangle, tail, tailTip, body, front, trunk, nape, skull, morph, shape: 0, side: 0, neck, legs, limbs, feet, arms, head, earGroup, ears, face, eyes, ticks, tickEls: [...ticks.children], fangs, letter, mouth };
+    return { P, root, dangle, tail, tailTip, body, front, trunk, nape, skull, morph, shape: 0, side: 0, neck, legs, limbs, feet, ballLegs, arms, head, earGroup, ears, face, eyes, ticks, tickEls: [...ticks.children], fangs, letter, mouth };
   }
 
   // ---------------------------------------------------------------------------
@@ -1280,7 +1296,12 @@
       feetOut: { x: 0, v: 0 }, // 1 = feet hanging out below her (held)
       feetSwing: { x: 0, v: 0 }, // deg, the feet lag behind the body's swing
       jiggle: { x: 0, v: 0 }, // landing: + = squashed; a soft, slow wobble
+      puff: { x: 0, v: 0 }, // ball: how puffed up she is (follows bal.k, with a little overshoot)
+      flip: { x: 0, v: 0 }, // ball: how far she's tipped over backwards (deg, 180 = upside down)
     };
+    // puffed up into a ball (setBall): k runs up slowly (she swells bit
+    // by bit) and down quickly (the air rushes out)
+    const bal = { on: false, k: 0 };
     // let go: she drops from where she hung (y < 0: above her spot) and lands.
     // The cat isn't moved inside her box: onMove(y) moves her window, every
     // frame, like walking does (so there's no jump when the window catches up)
@@ -1607,6 +1628,22 @@
       requestAnimationFrame(frame);
     }
 
+    // ---- the ball ----
+    // Floating, the ball sways a little, like something hanging in the air
+    // (it tips over backwards in apply: the legs, then the face)
+    let balTurned = false;
+    function ballFrame() {
+      const k = clamp(sp.puff.x, 0, 1.2);
+      const ang = (4 * Math.sin(t * 1.25) + 1.5 * Math.sin(t * 2.9 + 1)) * smooth(0.6, 1, k);
+      const turned = k > 0.002;
+      if (turned || balTurned) {
+        const tr = turned ? `translate(0 16) rotate(${f2(ang)} 120 134)` : "translate(0 16)";
+        scene.setAttribute("transform", tr);
+        eyeLayer.setAttribute("transform", tr);
+      }
+      balTurned = turned;
+    }
+
     // ---- per-frame ----
     function frame(now) {
       if (now - last < 1000 / fpsNow() - 4) return void next();
@@ -1714,6 +1751,14 @@
       const ofy = held ? clamp(grip.y - anchorNow[1], -100, 100) : 0;
       spring(sp.offX, ofx, held ? 90 : 60, held ? 17 : 11, dt);
       spring(sp.offY, ofy, held ? 90 : 60, held ? 17 : 11, dt);
+      // ball: she puffs up slowly, a little unevenly (in breaths), and tips
+      // over backwards once she's round enough; the air rushes out in no time
+      bal.k = bal.on ? Math.min(1, bal.k + dt * (0.2 + 0.28 * Math.max(0, Math.sin(t * 7)))) : Math.max(0, bal.k - dt * 2.6);
+      // (in small steps: stiff springs, and a slow frame mustn't set them off)
+      for (let n = Math.ceil(dt / 0.016), i = 0; i < n; i++) {
+        spring(sp.puff, bal.k, bal.on ? 90 : 160, bal.on ? 7 : 14, dt / n);
+        spring(sp.flip, 180 * smooth(0.62, 1, bal.k), bal.on ? 26 : 60, bal.on ? 4.2 : 9, dt / n);
+      }
 
       // pose transition
       let tp = null;
@@ -1755,6 +1800,7 @@
       }
       carryHead(tp);
       carryEyes(tp);
+      ballFrame();
       floats.update(t);
       updateDust();
       updateFloorLetter(dt);
@@ -1998,9 +2044,15 @@
     }
 
     function apply(R, name, blink, ts) {
-      const P = stretchedPose(R.P);
+      let P = stretchedPose(R.P);
+      // puffed up, her body swells into one round ball
+      const bk = R.P.ball ? clamp(sp.puff.x, 0, 1.15) : 0;
+      if (bk > 1e-3) {
+        R.P.ballPts ||= [pathPts(R.P.body), pathPts(R.P.ball)];
+        P = { ...P, body: pathMix(R.P.body, R.P.ballPts[0], R.P.ballPts[1], smooth(0, 1, bk) + Math.max(0, bk - 1)) };
+      }
       // (stretching, the body's own shape changes)
-      if (R.P.stretched && R.bodyD !== P.body) R.body.setAttribute("d", (R.bodyD = P.body));
+      if ((R.P.stretched || R.P.ball) && R.bodyD !== P.body) R.body.setAttribute("d", (R.bodyD = P.body));
       const [ox, oy] = P.origin;
       const breath = Math.sin(breathPhase) * 0.5 + 0.5;
       const purr = cur.purr * Math.sin(purrPhase) * 0.45;
@@ -2211,6 +2263,29 @@
           );
         });
       }
+      // a ball: four little legs, wiggling. It tips over backwards: the legs
+      // go first, back and up round the far side of the ball (out of sight)
+      // and come up over the top, sticking up into the air
+      if (R.ballLegs) {
+        const show = bk > 0.05;
+        const [bx, by, br] = R.P.ballAt;
+        const th = sp.flip.x * DEG, c = Math.cos(th), sn = Math.sin(th);
+        const L = 44 * smooth(0.15, 0.55, bk), r = br * lerp(0.6, 0.8, smooth(0, 1, bk));
+        const busy = bal.on ? 1 + 0.6 * clamp(Math.abs(sp.flip.v) / 120, 0, 1.5) : 0.4;
+        R.ballLegs.forEach((leg, i) => {
+          leg.style.display = show ? "" : "none";
+          if (!show) return;
+          const [x, y, z] = R.P.ballLegs[i];
+          // each paddles on its own, back and forth and a little to the side
+          const w = busy * (0.26 * Math.sin(t * 8.5 + i * 1.9) + 0.1 * Math.sin(t * 13.7 + i * 2.3));
+          const sx = x + busy * 0.07 * Math.sin(t * 6.1 + i * 1.3);
+          const y1 = y * Math.cos(w) - z * Math.sin(w), z1 = y * Math.sin(w) + z * Math.cos(w);
+          const yy = y1 * c - z1 * sn; // (and how much it points at us: y1 * sn + z1 * c)
+          const at = (d) => [bx + sx * d, by - yy * d];
+          const [x0, y0] = at(r), [xm, ym] = at(r + L * 0.5), [x1, y1b] = at(r + L);
+          leg.setAttribute("d", taper(x0, y0, xm, ym, x1, y1b, 24, 20));
+        });
+      }
       // (turning, her length shortens, and what shows instead is her thickness)
       const shorter = V.s > 0 || steep ? `translate(120 0) matrix(${V.c.toFixed(4)} ${tip.toFixed(4)} 0 ${flatK.toFixed(4)} 0 ${f2(flat(0))}) translate(-120 0)` : "";
       if (P.front) R.front.forEach((e, i) => {
@@ -2252,9 +2327,11 @@
       // width along the tail: a soft curve through root, middle and tip widths
       const [tn, tw, tf] = tailMix(T);
       const [w0, w1, w2] = [0, 1, 2].map((j) => T.widths[j] * tn + (T.wrap ? T.wrap.widths[j] * tw : 0) + (T.flat ? T.flat.widths[j] * tf : 0));
+      // (puffed up into a ball, it shrinks away into her)
+      const thin = 1 - smooth(0, 0.6, bk);
       const widths = pts.map((_, i) => {
         const f = i / (pts.length - 1);
-        return w0 * 2 * (f - 0.5) * (f - 1) - w1 * 4 * f * (f - 1) + w2 * 2 * f * (f - 0.5);
+        return (w0 * 2 * (f - 0.5) * (f - 1) - w1 * 4 * f * (f - 1) + w2 * 2 * f * (f - 0.5)) * thin;
       });
       R.tail.setAttribute("d", ribbonPath(pts, widths));
       if (R.trunk) {
@@ -2295,7 +2372,7 @@
         const To = P.torso, Pt = gth ? { ...P, torso: { ...To, rump: [tuckIn(To.rump[0]), To.rump[1]], back: [tuckIn(To.back[0]), To.back[1]] } } : P;
         R.body.setAttribute("d", walkTorso(Pt, tailRoot, pair(pairs.hind), pair(pairs.front), at));
       }
-      R.tailTip.setAttribute("r", f2(w2 / 2));
+      R.tailTip.setAttribute("r", f2((w2 / 2) * thin));
       R.tailTip.setAttribute("cx", f2(x));
       R.tailTip.setAttribute("cy", f2(y));
 
@@ -2345,10 +2422,29 @@
       const headBack = P.yawn && Y.pitch > 0.001
         ? ` translate(0 ${P.yawn.chin}) scale(1 ${f2(1 - P.yawn.back * Y.pitch)}) translate(0 ${-P.yawn.chin})`
         : "";
+      const headTurn = tilt + (P.headRot ? P.headRot + pl.head.x * play : 0);
       R.head.setAttribute(
         "transform",
-        `translate(${f2(ox + neckX + hx)} ${f2(oy + P.neck[1] + hy)}) rotate(${f2(tilt + (P.headRot ? P.headRot + pl.head.x * play : 0))}) scale(${headScale.toFixed(4)}) translate(${P.headCenter[0]} ${P.headCenter[1]})${headBack}`,
+        `translate(${f2(ox + neckX + hx)} ${f2(oy + P.neck[1] + hy)}) rotate(${f2(headTurn)}) scale(${headScale.toFixed(4)}) translate(${P.headCenter[0]} ${P.headCenter[1]})${headBack}`,
       );
+      // a ball tipping over backwards: her face stays on the front of it
+      // (it would really go round the back, but this is nicer) and turns
+      // upside down a beat after the legs have gone, ending low on the ball;
+      // the ears fold into the ball and come out below. earFlip: turns them
+      // over around the ball's middle (in the head's own coordinates)
+      let earFlip = "";
+      if (bk > 1e-3) {
+        const a = -headTurn * DEG, dx = (R.P.ballAt[0] - (ox + neckX + hx)) / headScale, dy = (R.P.ballAt[1] - (oy + P.neck[1] + hy)) / headScale;
+        const px = dx * Math.cos(a) - dy * Math.sin(a) - P.headCenter[0], py = dx * Math.sin(a) + dy * Math.cos(a) - P.headCenter[1];
+        const s = Math.cos(Math.PI * smooth(0.4, 0.85, sp.flip.x / 180));
+        earFlip = `translate(${f2(px)} ${f2(py)}) scale(1 ${s.toFixed(4)}) translate(${f2(-px)} ${f2(-py)}) `;
+      }
+      // …and her face goes over with them
+      if (R.P.ball && earFlip !== R.faceFlip) {
+        R.faceFlip = earFlip;
+        if (earFlip) R.face.setAttribute("transform", earFlip);
+        else R.face.removeAttribute("transform");
+      }
       if (R.nape) {
         // walking up her head is further away than her chest: a thick neck
         // from between the shoulders up into the back of her head
@@ -2444,7 +2540,7 @@
       // come along a little: the way her head points, V.h, so that turning
       // around they come over with it rather than jump to the other side)
       const earRound = away ? 6 * V.h * smooth(0, 40, (Math.asin(Math.max(0, -down)) / DEG) * 2.3) : 0;
-      R.earGroup.setAttribute("transform", `translate(${f2(-turn * 4 + earRound)} ${f2(-lookY * 0.35)})${earBack}`);
+      R.earGroup.setAttribute("transform", `${earFlip}translate(${f2(-turn * 4 + earRound)} ${f2(-lookY * 0.35)})${earBack}`);
       const flop = sp.earFlop.x + (G ? G.earFlop : 0);
       const [earMin, earMax] = P.earRange;
       R.ears.forEach((ear, i) => {
@@ -2836,6 +2932,16 @@
         held = h;
       },
       setVelocity(vx, vy) { vel.x = vx; vel.y = vy; },
+      // puffed up into a ball (sitting): she swells and tips over backwards,
+      // legs first; off, the air rushes out and she tips back
+      setBall(on) { bal.on = !!on; wake(); },
+      // she wriggles, trying to get back down
+      ballTug(strength = 1) {
+        sp.flip.v += (Math.random() < 0.5 ? -1 : 1) * 70 * strength;
+        sp.feetSwing.v += 160 * strength;
+        sp.earFlop.v += 60 * strength;
+      },
+      get ball() { return clamp(sp.puff.x, 0, 1); },
       blink() { blinkT = 0; },
       // a big yawn, sitting or lying; false if she can't right now (walking,
       // held, asleep, mid-transition, already yawning...)
