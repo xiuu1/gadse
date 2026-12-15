@@ -286,9 +286,9 @@ const WALKS = {
   walk: { speed: 1 },
   "walk-proud": { speed: 1.15 },
   // a playful dash (px/s; startRun)
-  "walk-run": { pxs: 200, wait: 330, speedUp: 320, slowDown: 70 },
+  "walk-run": { pxs: 200, wait: 330, speedUp: 320, slowDown: 0.55 },
   // off at once, and a long way to slow down (startChase)
-  "walk-chase": { pxs: 235, wait: 140, speedUp: 260, slowDown: 80 },
+  "walk-chase": { pxs: 235, wait: 140, speedUp: 260, slowDown: 0.7 },
 };
 function chooseWalk() {
   const { energy, affection } = mood;
@@ -405,7 +405,7 @@ function beginWalk(x, y, toX, kind, onArrive, running, toY = y) {
     ux, uy, x, y, toX, toY, t0: now, last: now, onArrive,
     speed: W.pxs || (28 + 18 * mood.energy) * W.speed,
     wait: running ? 300 : (W.wait ?? 550), // (already running: just coming around)
-    speedUp: W.speedUp || 400, slowDown: W.slowDown || 25,
+    speedUp: W.speedUp || 400, slowDown: W.slowDown || 0.45, // (speedUp in ms, slowDown in s)
   };
   cat.setPace(0);
   cat.setFacing(dir, uy);
@@ -419,8 +419,10 @@ function walkStep(now) {
   const dt = Math.min(0.1, (now - w.last) / 1000);
   w.last = now;
   // first she gets up onto all fours (the pose change), then she sets off
-  // and slows down for the last few steps
-  const ramp = clamp((now - w.t0 - w.wait) / w.speedUp, 0, 1) * clamp(Math.hypot(w.toX - w.x, w.toY - w.y) / (w.slowDown * size), 0.35, 1);
+  // and slows down for the last few steps: braking evenly, so it takes
+  // slowDown seconds and she doesn't creep the last bit in slow motion
+  const left = Math.hypot(w.toX - w.x, w.toY - w.y);
+  const ramp = clamp((now - w.t0 - w.wait) / w.speedUp, 0, 1) * clamp(Math.sqrt(left / (w.speed * size * w.slowDown / 2)), 0.3, 1);
   const go = w.speed * size * ramp * dt;
   const arrived = go >= Math.hypot(w.toX - w.x, w.toY - w.y);
   w.x = arrived ? w.toX : w.x + w.ux * go;
@@ -768,7 +770,7 @@ function followStep(now) {
   // runs when it's far, slower in tight turns and the last bit
   const running = lastState === "walk-run" ? far > 220 * size : far > 380 * size;
   if (running !== (lastState === "walk-run")) feel(running ? "walk-run" : "walk", 1e9);
-  const want = (running ? 190 : 62) * Math.max(0.35, Math.cos(off)) * clamp((far - 85 * size) / (60 * size), 0.35, 1);
+  const want = (running ? 190 : 62) * Math.max(0.35, Math.cos(off)) * clamp(Math.sqrt((far - FOLLOW_STOP * size) / (40 * size)), 0.3, 1);
   if (now - w.t0 > 550) w.v += clamp(want - w.v, -320 * dt, 220 * dt);
   w.x = clamp(w.x + ux * w.v * size * dt, w.b.min, w.b.max);
   w.y = clamp(w.y + uy * w.v * size * dt, w.b.minY, w.b.maxY);
