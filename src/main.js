@@ -44,7 +44,7 @@ function howLong(name) {
   if (name === "sit-scratch") return rand(6000, 11000); // a bout or two of strokes
   if (name === "sit-paw") return rand(3500, 5000); // a stroke or two, then the paw rests
   if (name === "stretch") return rand(3200, 4500);
-  return name === "sit" || name === "lie" ? rand(4000, 9000) : rand(6000, 14000);
+  return name === "sit" || name === "lie" ? rand(8000, 16000) : rand(9000, 18000);
 }
 
 // pick the next state for the pose she's in; weights depend on mood
@@ -52,7 +52,7 @@ function chooseState() {
   const { energy, affection } = mood;
   const w = lying()
     ? {
-        lie: 3,
+        lie: 4.5,
         "lie-content": affection > 0.5 ? 2 : 0.6,
         "lie-watch": energy > 0.5 ? 1.5 : 0.4,
         "lie-tired": energy < 0.5 ? 2.5 : 0.2,
@@ -60,7 +60,7 @@ function chooseState() {
         "back-play": energy > 0.45 ? 0.4 + 0.4 * affection : 0,
       }
     : {
-        sit: 3,
+        sit: 4.5,
         // lies down for a while just to relax, the more content the likelier
         lie: 0.4,
         "lie-content": affection > 0.5 ? 0.5 : 0,
@@ -164,9 +164,9 @@ function brainTick() {
   if (!lying() && mood.energy < 0.42 && sleepy && Math.random() < 0.5) return feel("lie-tired", rand(6000, 10000));
   // getting up from lying (not while she's tired), the livelier the sooner,
   // now and then with a big stretch first
-  if (lying() && mood.energy >= 0.42 && Math.random() < (mood.energy > 0.65 ? 0.45 : 0.3)) return Math.random() < 0.35 ? stretch() : feel("sit", rand(3000, 6000));
+  if (lying() && mood.energy >= 0.42 && Math.random() < (mood.energy > 0.65 ? 0.3 : 0.2)) return Math.random() < 0.35 ? stretch() : feel("sit", rand(3000, 6000));
   // lying there watching something, she may get up and go after it
-  if (lying() && cat.state === "lie-watch" && roamAllowed && !following && mood.energy > 0.55 && Math.random() < 0.3) return upAndChase();
+  if (lying() && cat.state === "lie-watch" && roamAllowed && !following && mood.energy > 0.55 && Math.random() < 0.15) return upAndChase();
   const roam = !lying() && roamAllowed && !following; // (following: the preview can do both)
   // rarely she goes off for a while and comes back with a letter
   if (roam && lettersAllowed && mood.energy > 0.5 && now - lastOuting > OUTING_GAP && Math.random() < 0.05) {
@@ -186,11 +186,11 @@ function brainTick() {
     const keen = cat.state === "sit-playful" ? 2.5 : 1;
     const spotted = curious && cat.pose === "stand" ? 0.25 : 0;
     const r = Math.random();
-    if (r < spotted + keen * (0.03 + 0.05 * mood.energy)) return void startChase();
-    if (r < spotted + keen * (0.06 + 0.12 * mood.energy)) return void startRun();
+    if (r < spotted + keen * (0.015 + 0.025 * mood.energy)) return void startChase();
+    if (r < spotted + keen * (0.03 + 0.06 * mood.energy)) return void startRun();
   }
   // with energy to spare she sometimes goes for a little stroll
-  if (roam && mood.energy > 0.45 && Math.random() < 0.12 + 0.2 * mood.energy) return startWalk();
+  if (roam && mood.energy > 0.45 && Math.random() < 0.06 + 0.1 * mood.energy) return startWalk();
 
   const next = chooseState();
   feel(next, howLong(next));
