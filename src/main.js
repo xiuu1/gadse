@@ -1177,7 +1177,7 @@ function cancelOuting() {
 }
 
 // ---------------------------------------------------------------------------
-// Scratch marks, hearts and dream bubbles are on the screen, not on the cat:
+// Scratch marks and hearts are on the screen, not on the cat:
 // when she's about to move away (picked up, walking off, called home) they're
 // handed to the marks window, which stays where they were while they fade or
 // float on. In the browser preview they're pinned to the page instead.
@@ -1385,14 +1385,7 @@ function fallAsleep() {
   }, 3200);
 }
 
-// while she sleeps, now and then a few dreamy bubbles drift up from her
-function dreamTick() {
-  if (sleeping && !held && Math.random() < 0.6) cat.dream(1 + Math.floor(Math.random() * 3));
-  setTimeout(dreamTick, rand(6000, 14000));
-}
-setTimeout(dreamTick, 4000);
-
-// and now and then she smacks her lips, dreaming of something tasty
+// while she sleeps, now and then she smacks her lips, dreaming of something tasty
 function smackTick() {
   if (sleeping && !held && Math.random() < 0.6) cat.smack();
   setTimeout(smackTick, rand(12000, 30000));

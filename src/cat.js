@@ -22,8 +22,8 @@
 //     onBite(i, n) as each chew snaps shut), cat.mouth() (where her mouth is: [x, y, scale] page px)
 //   cat.setLetter(bool, instant?), cat.dropLetter(), cat.pickUpLetter()   (a letter in her mouth / on the floor)
 //   cat.openLetter(text, room?), cat.placeLetter(room), cat.closeLetter(), cat.letterAt, cat.letterPart(el)   (the note above her)
-//   cat.blink(), cat.twitchEar(), cat.bump(), cat.skid(), cat.heart(side), cat.dream(n), cat.setFangs(bool)
-//   cat.takeMarks()   (hands over the scratch marks, hearts and bubbles that stay behind on the screen)
+//   cat.blink(), cat.twitchEar(), cat.bump(), cat.skid(), cat.heart(side), cat.setFangs(bool)
+//   cat.takeMarks()   (hands over the scratch marks and hearts that stay behind on the screen)
 (function () {
   const DEG = Math.PI / 180;
   let uid = 0;
@@ -260,9 +260,6 @@
         flat: { base: [86, 212], angle: 176.5, curl: 0, curl2: 0, len: 11, widths: [30, 20, 4] },
       },
       hearts: [180, 150],
-      // where dream bubbles may rise from while she sleeps: anywhere over her
-      // back and head (x range, y range); they're drawn on top of her
-      dream: [[40, 205], [140, 190]],
       tiltScale: 0.25, depth: 0.35,
     },
     // Side view, facing right: one soft, organic shape. The body has no outline
@@ -706,7 +703,7 @@
   // converts the pixels to linear light and back, and on a window with nothing
   // behind it that round trip leaves near-invisible pixels as faint light
   // hairlines: the outline of the filter's box, or of an invisible shape in
-  // it (a dream bubble's box by her whiskers, a letter's hit area). Their
+  // it (a letter's hit area). Their
   // colours are all near black or near white, so sRGB looks the same. And only
   // what actually needs a filter gets one (her fur, the chalk and the goo): a filter that
   // changes nothing still draws its layer through a box of its own.
@@ -884,10 +881,8 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Floaters: hearts when she's petted and dream bubbles while she sleeps.
-  // Small, white and clean (no chalk). Hearts
-  // pop in, float up with a gentle sway and fade out softly; bubbles are thin
-  // rings with a little shine that drift up slowly, swell a touch and fade.
+  // Floaters: hearts when she's petted. Small, white and clean (no chalk).
+  // They pop in, float up with a gentle sway and fade out softly.
   // Used by the cat and by the marks window, which takes them over (with
   // their age) when she's moved away, so they stay where they were.
   // ---------------------------------------------------------------------------
@@ -903,18 +898,11 @@
   }
 
   function floaters(svg) {
-    const layer = (cls) => el("g", { class: cls, transform: "translate(0 16)" }, svg);
-    const heartLayer = layer("hearts"), bubbleLayer = layer("bubbles");
+    const heartLayer = el("g", { class: "hearts", transform: "translate(0 16)" }, svg);
     const items = [];
 
     function draw(f) {
-      if (f.kind === "heart") {
-        f.el = el("path", { class: "heart", d: f.d }, heartLayer);
-      } else {
-        f.el = el("g", { class: "bubble" }, bubbleLayer);
-        el("circle", { class: "bubble-ring", r: 7.5 }, f.el);
-        el("path", { class: "bubble-shine", d: "M-4.6 -1.6 C -4.3 -3.4, -3 -4.5, -1.4 -4.8" }, f.el);
-      }
+      f.el = el("path", { class: "heart", d: f.d }, heartLayer);
       f.el.style.opacity = "0";
       items.push(f);
     }
@@ -935,20 +923,8 @@
       h.el.style.opacity = (smooth(0, 0.08, p) * (1 - out)).toFixed(3);
     }
 
-    function bubble(b, age, p) {
-      // swell in softly, keep growing a little as it rises
-      const grow = smooth(0, 0.18, p);
-      const scale = b.size * (0.35 + 0.65 * grow) * (1 + 0.3 * p);
-      const rise = 1 - (1 - p) ** 1.6;
-      const x = b.x + b.drift * rise + 4 * Math.sin(age * 1.3 + b.phase) * smooth(0, 0.25, p);
-      const y = b.y - 62 * rise;
-      // always perfectly round: one scale for both axes
-      b.el.setAttribute("transform", `translate(${f2(x)} ${f2(y)}) scale(${scale.toFixed(3)})`);
-      b.el.style.opacity = (0.85 * smooth(0, 0.12, p) * (1 - smooth(0.6, 1, p))).toFixed(3);
-    }
-
     return {
-      // f: { kind: "heart" | "bubble", t0 (on the clock passed to update), life, … }
+      // f: { kind: "heart", t0 (on the clock passed to update), life, … }
       add: draw,
       update(t) {
         for (let i = items.length - 1; i >= 0; i--) {
@@ -957,10 +933,10 @@
           if (age < 0) { f.el.style.opacity = "0"; continue; }
           const p = age / f.life;
           if (p >= 1) { f.el.remove(); items.splice(i, 1); continue; }
-          (f.kind === "heart" ? heart : bubble)(f, age, p);
+          heart(f, age, p);
         }
       },
-      // is a heart in the air? (bubbles are slow: they don't count)
+      // is a heart in the air?
       hearts() { return items.some((f) => f.kind === "heart"); },
       // hand them all over (age instead of t0) and forget them here
       take(t) {
@@ -994,7 +970,7 @@
     // fades once the paw lifts off
     const marks = el("g", { class: "marks", transform: "translate(0 16)" }, svg);
 
-    // hearts (petting) and dream bubbles (sleeping): see floaters() above.
+    // hearts (petting): see floaters() above.
     // They belong to the spot on the screen, not to her: when she's moved
     // away they're handed over (takeMarks) and float on where they were.
     const floats = floaters(svg);
@@ -2652,7 +2628,16 @@
         const o = P.ticks[1 - i];
         return [(o ? lerp(q[0], -o[0], other) : q[0]) + tickDx[i], o ? lerp(q[1], o[1], other) : q[1]];
       });
-      R.fangAt = [P.fangs[0] * V.h + lookX + turn * 9, P.fangs[1] + cur.eyeY * 0.6 + lookY * 0.5, P.fangs[2] * (0.6 + 0.4 * fangs)];
+      // the fangs sit in her face too, so as it goes round they go round her
+      // head with it, like the eyes: along the curve, and narrower side-on
+      let fangX = P.fangs[0] * V.h + lookX + turn * 9, fangW = 1;
+      if (gone > 0) {
+        let vis;
+        [fangX, vis] = goRound(fangX);
+        fangW = Math.max(vis, 0.05);
+      }
+      const fangY = P.fangs[1] + cur.eyeY * 0.6 + lookY * 0.5 - 0.12 * gone;
+      R.fangAt = [fangX, fangY, P.fangs[2] * (0.6 + 0.4 * fangs)];
       R.ticks.setAttribute("transform", `translate(${f2(turn * 7)} ${f2(0.3 * squeezeY + 2 * pk + low)})`);
       // (and they're gone once her eyes are: lastOpen)
       R.ticks.style.opacity = (0.85 * (1 - clamp(cur.closed, 0, 1) * 0.4) * (1 - smooth(6, 20, upBy)) * lastOpen).toFixed(3);
@@ -2660,17 +2645,19 @@
       // the little vampire fangs give way to the open mouth (yawning), and
       // to the little chewing one for as long as she smacks or chews (not just
       // while it's open, so they don't flicker between chews). With a letter in
-      // her mouth they bite into its top edge (a little lower, over the paper)
-      const fangsShown = fangs * (1 - smooth(0, 0.25, Y.open)) * (1 - munch);
+      // her mouth they bite into its top edge (a little lower, over the paper).
+      // As her face goes round (walking away) they go with her eyes: never
+      // fangs on the back of her head (lastOpen)
+      const fangsShown = fangs * (1 - smooth(0, 0.25, Y.open)) * (1 - munch) * lastOpen;
       R.fangs.style.opacity = (fangsShown * (1 - smooth(8, 25, upBy))).toFixed(3);
       R.fangs.style.display = fangsShown > 0.001 ? "" : "none";
-      const [fx, fy, fs] = P.fangs;
+      const fs = P.fangs[2];
       const bite = R.letter ? 3 * letter : 0;
       // on the pale paper they get a thin outline in her ink
       R.fangs.classList.toggle("biting", bite > 1.5);
       R.fangs.setAttribute(
         "transform",
-        `translate(${f2(fx * V.h + lookX + turn * 9)} ${f2(fy + bite + cur.eyeY * 0.6 + lookY * 0.5)}) scale(${f2(fs * (0.6 + 0.4 * fangs) * (1 + bite * 0.1))})`,
+        `translate(${f2(fangX)} ${f2(fangY + bite)}) scale(${(fs * (0.6 + 0.4 * fangs) * (1 + bite * 0.1) * fangW).toFixed(3)} ${f2(fs * (0.6 + 0.4 * fangs) * (1 + bite * 0.1))})`,
       );
 
       // a letter held in her mouth by its top edge: the top disappears into
@@ -2852,7 +2839,7 @@
         if (!target || !target.closest) return null;
         return target.closest(".floor-letter") ? "floor" : target.closest(".note") ? "note" : null;
       },
-      // scratch marks, hearts and bubbles belong on the screen, not on the
+      // scratch marks and hearts belong on the screen, not on the
       // cat: before she moves away this hands them over: a standalone <svg>
       // (same size and coordinates as the cat's own) holding the marks, plus
       // the floaters still in the air (for GadseRig.floaters().adopt), and
@@ -3004,22 +2991,6 @@
           x: (P.mirror && facing < 0 ? 240 - P.hearts[0] : P.hearts[0]) + side * 10 + rand(-22, 22), y: P.hearts[1] + rand(2, 14),
           drift: side * rand(4, 10) + rand(-5, 5), rot: rand(-14, 14), phase: rand(0, 6.28), size: rand(0.7, 0.85),
         });
-      },
-      // a little puff of dreamy bubbles drifts up from somewhere over her
-      // sleeping body: n bubbles, one after another, from about the same spot
-      dream(n = 1) {
-        const P = POSES[pose];
-        const [[x0, x1], [y0, y1]] = P.dream || [[P.hearts[0], P.hearts[0]], [P.hearts[1], P.hearts[1]]];
-        const sx = rand(x0, x1), sy = rand(y0, y1);
-        let delay = 0;
-        for (let i = 0; i < n; i++) {
-          floats.add({
-            kind: "bubble", t0: t + delay, life: rand(4.2, 5.6),
-            x: sx + rand(-6, 6), y: sy + rand(-3, 3),
-            drift: rand(-10, 10), phase: rand(0, 6.28), size: rand(0.65, 1.1),
-          });
-          delay += rand(0.7, 1.3);
-        }
       },
       STATES,
     };

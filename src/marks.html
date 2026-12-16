@@ -12,7 +12,7 @@
          the middle of a drag could steal the cat's pointer capture). The cat
          sends its marks here and they fade where they were drawn. -->
     <div id="stage"></div>
-    <!-- for GadseRig.floaters: hearts and bubbles keep floating here -->
+    <!-- for GadseRig.floaters: hearts keep floating here -->
     <script src="cat.js"></script>
     <script>
       const T = window.__TAURI__;
@@ -42,7 +42,7 @@
         const size = payload.size || 1;
         stage.style.transformOrigin = "120px 247px";
         stage.style.transform = size === 1 ? "" : `scale(${size})`;
-        // hearts and bubbles still in the air float on from where they were
+        // hearts still in the air float on from where they were
         floats = GadseRig.floaters(stage.firstElementChild);
         floats.adopt(payload.floaters || [], now());
         if (!ticking) tick();
