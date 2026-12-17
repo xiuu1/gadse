@@ -1020,7 +1020,7 @@ function goneOut() {
   outing.phase = "away";
   setAway(true);
   cat.setLetter(true, true);
-  outing.timer = setTimeout(comeBack, rand(15_000, 45_000));
+  outing.timer = setTimeout(comeBack, rand(3000, 6000)); // (just a quick trip)
 }
 
 function comeBack() {
