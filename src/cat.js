@@ -1219,7 +1219,7 @@
     const gooAlpha = defs.querySelector(".goo-alpha");
     const target = { ...BASE };
     const cur = { ...BASE };
-    let t = 0, last = performance.now();
+    let t = 0, last = performance.now(), frameDt = 0;
     let tailPhase = 0, breathPhase = 0, purrPhase = 0, walkPhase = 0;
     let blinkT = -1, nextBlink = rand(2, 5);
     const glance = { x: 0, y: 0, tx: 0, ty: 0 };
@@ -1626,6 +1626,7 @@
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       t += dt;
+      frameDt = dt;
       boil(now);
 
       for (const k in target) {
@@ -2562,9 +2563,11 @@
         const [a, b] = [at(-1), at(1)];
         return [lerp(a[0], b[0], hw), lerp(a[1], b[1], hw)];
       };
-      // as her face goes round, the far eye fades first, but neither is gone
-      // before the other: never just one of them showing. Each eye's own
-      // fade (ownOpen), and both are out at the same moment (lastOpen)
+      // as her face goes round, her eyes are either there or not, never
+      // half see-through for as long as she keeps to some angle: how far
+      // round each is (ownOpen) only decides when both go out (or come back)
+      // together, and then they fade out (in) in a moment (lastOpen). A
+      // little hysteresis, so an angle right on the edge doesn't flicker.
       const ownOpen = R.eyes.map((E, i) => {
         if (!(gone > 0)) return 1;
         const O = R.eyes[1 - i];
@@ -2573,7 +2576,11 @@
         const vis = goRound(ex)[1];
         return smooth(0.55, 0.85, vis) * (1 - smooth(32, 42, upBy));
       });
-      const lastOpen = Math.sqrt(Math.min(...ownOpen));
+      const seenBy = Math.min(...ownOpen);
+      if (R.eyesSeen === undefined) { R.eyesSeen = seenBy > 0.5; R.eyesOp = R.eyesSeen ? 1 : 0; }
+      R.eyesSeen = R.eyesSeen ? seenBy > 0.4 : seenBy > 0.6;
+      R.eyesOp = clamp(R.eyesOp + (R.eyesSeen ? 1 : -1) * (frameDt / 0.18), 0, 1);
+      const lastOpen = R.eyesOp;
       R.eyes.forEach((E, i) => {
         const O = R.eyes[1 - i];
         const size = lerp(E.r, O.r, other) / E.r;
@@ -2583,14 +2590,14 @@
         const sy = size * cur.eye * (1 - 0.06 * far + 0.04 * near) * (1 - 0.14 * pk);
         let ex = lerp(E.x, -O.x, other) + E.side * cur.eyeGap + lookX + turn * 9 + E.side * far * 3;
         const ey = lerp(E.y, O.y, other) + cur.eyeY + lookY + squeezeY + low - 0.12 * gone;
-        let sx = sx0, hid = 1;
+        let sx = sx0;
+        const hid = lastOpen;
         if (gone > 0) {
           let vis;
           [ex, vis] = goRound(ex);
           sx = sx0 * Math.max(vis, 0.05);
-          hid = Math.min(ownOpen[i], lastOpen);
-          E.g.style.opacity = hid.toFixed(3);
-        } else E.g.style.opacity = "";
+        }
+        E.g.style.opacity = hid < 1 ? hid.toFixed(3) : "";
         E.at = [ex, ey, sx, sy];
         E.op = hid; // (out of sight, seen from behind)
         E.g.setAttribute("transform", `translate(${f2(ex)} ${f2(ey)}) rotate(${f2(E.side * 10 * pk)}) scale(${sx.toFixed(3)} ${sy.toFixed(3)})`);
@@ -2639,17 +2646,17 @@
       const fangY = P.fangs[1] + cur.eyeY * 0.6 + lookY * 0.5 - 0.12 * gone;
       R.fangAt = [fangX, fangY, P.fangs[2] * (0.6 + 0.4 * fangs)];
       R.ticks.setAttribute("transform", `translate(${f2(turn * 7)} ${f2(0.3 * squeezeY + 2 * pk + low)})`);
-      // (and they're gone once her eyes are: lastOpen)
-      R.ticks.style.opacity = (0.85 * (1 - clamp(cur.closed, 0, 1) * 0.4) * (1 - smooth(6, 20, upBy)) * lastOpen).toFixed(3);
+      // (and like her eyes they're there or not, whatever the angle: lastOpen)
+      R.ticks.style.opacity = (0.85 * (1 - clamp(cur.closed, 0, 1) * 0.4) * lastOpen).toFixed(3);
 
       // the little vampire fangs give way to the open mouth (yawning), and
       // to the little chewing one for as long as she smacks or chews (not just
       // while it's open, so they don't flicker between chews). With a letter in
       // her mouth they bite into its top edge (a little lower, over the paper).
       // As her face goes round (walking away) they go with her eyes: never
-      // fangs on the back of her head (lastOpen)
+      // fangs on the back of her head, and never half there (lastOpen)
       const fangsShown = fangs * (1 - smooth(0, 0.25, Y.open)) * (1 - munch) * lastOpen;
-      R.fangs.style.opacity = (fangsShown * (1 - smooth(8, 25, upBy))).toFixed(3);
+      R.fangs.style.opacity = fangsShown.toFixed(3);
       R.fangs.style.display = fangsShown > 0.001 ? "" : "none";
       const fs = P.fangs[2];
       const bite = R.letter ? 3 * letter : 0;
