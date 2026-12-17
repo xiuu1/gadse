@@ -19,6 +19,9 @@ body {
 
 /* the cat's own 240×256 box; in the app it sits PAD in from the window's edges (main.js) */
 #stage { position: absolute; left: 0; top: 0; width: 240px; height: 256px; }
+/* hidden until the window is up and has painted her as she starts (in the parcel
+   on first start): a hidden window can show its last frame for a moment */
+#stage.booting { visibility: hidden; }
 
 /* the browser preview's cucumber on the pointer (in the app it's a window of its own) */
 .cucumber { position: fixed; left: 0; top: 0; width: 64px; height: 64px; pointer-events: none; z-index: 10; }

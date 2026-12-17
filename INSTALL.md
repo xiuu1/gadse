@@ -45,6 +45,15 @@ After you quit her, or if *Start with computer* is off:
 
 Right-click the cat → **Quit gadse**.
 
+## Start over
+
+To see the parcel again and give her a new name: quit gadse, delete her settings file, start gadse again.
+
+- **Windows** (PowerShell): `Remove-Item "$env:APPDATA\com.gadse.desktopcat\settings.json"`
+- **macOS** (Terminal): `rm ~/Library/Application\ Support/com.gadse.desktopcat/settings.json`
+
+This resets all her settings to the defaults, and *Start with computer* is on again.
+
 ## Uninstall
 
 First right-click the cat → turn off **Start with computer** → **Quit gadse**. Then:

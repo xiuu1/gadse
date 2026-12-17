@@ -568,7 +568,7 @@ function cucumberLook() {
 // she takes it: the slice goes from the pointer into her mouth (a slice of
 // her own page takes over from the one on the pointer, right where it was),
 // she sits and munches it, crumbs flying with every chew, then she's all happy:
-// a bounce, a purr and hearts. Lying or on her back she sits up for it first.
+// a bounce, a purr and a heart or two. Lying or on her back she sits up for it first.
 // at: where it was handed over (page px; the pointer, she was clicked there)
 let eating = 0; // which meal (a newer one, or being picked up, ends it)
 function feed(at) {
@@ -600,13 +600,15 @@ function feed(at) {
     stateUntil = lockedUntil = Date.now() + s * 1000 + 400;
     setTimeout(() => {
       if (meal !== eating || held || cat.state !== "sit-eat") return;
-      // all gone: a happy wriggle, a purr and a little shower of hearts
+      // all gone: a happy wriggle, a purr and a heart or two
       feel("sit-petted", 2600, { purr: 1 });
       lockedUntil = Date.now() + 2600;
       cat.bump(0.55);
-      cat.heart(-1);
-      cat.heart(1, rand(0.15, 0.25));
-      cat.heart(0, rand(0.4, 0.55));
+      if (Math.random() < 0.5) cat.heart(0);
+      else {
+        cat.heart(-1);
+        cat.heart(1, rand(0.15, 0.25));
+      }
       mood.affection = clamp01(mood.affection + 0.05);
     }, s * 1000 + 300);
   })();
@@ -2212,11 +2214,18 @@ async function centerIntro(me) {
     // (set up before she's shown, so she never flashes outside the box)
     if (!introDone) await startIntro();
     await win.show();
+    // (her stage stays hidden until the shown window has painted the parcel: the
+    // frame the hidden window had last painted was her sitting, before the intro)
+    await new Promise((r) => {
+      requestAnimationFrame(() => requestAnimationFrame(r));
+      setTimeout(r, 400); // (in case frames don't come)
+    });
     watchCursor();
     if (await TAURI.core.invoke("is_dev")) startStats();
     setInterval(() => { if (!drag && !walk && !floating) refreshWindowInfo(); }, 2000);
   }
   if (!introDone && !intro) startIntro();
+  stage.classList.remove("booting");
   if (!intro) feel("sit", 3000);
   setInterval(brainTick, 1000);
 })();
