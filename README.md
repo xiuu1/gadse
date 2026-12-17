@@ -6,7 +6,7 @@ A small chunky desktop cat for Windows and macOS.
 - It blinks, wanders around and falls asleep when ignored.
 - The first time it's started it arrives in a parcel: tap it open and give the cat a name.
 - **Right-click** the cat for settings. Tap a setting to change it (ticks go on and off, a choice goes on to the next one); the menu stays open until you click somewhere else or press Escape:
-  - **Give her a cucumber** (not while she's asleep or has a letter in her mouth): a piece of cucumber appears on your mouse and she follows it around. Hold it to her head (or click her with it) and she eats it. The same item puts it away again.
+  - **Give her a cucumber** (not while she's asleep or has a letter in her mouth): a piece of cucumber appears on your mouse and she follows it around. Click her with it and she eats it (held close, she reaches for it with a paw). The same item puts it away again.
   - **Mode**:
     - **Stay put**: she stays where you put her
     - **Roam freely** (default): now and then she gets up and strolls a bit somewhere on her screen, in any direction
@@ -15,7 +15,7 @@ A small chunky desktop cat for Windows and macOS.
   - **Always on top**: on = above all windows, off = stays on the desktop behind your windows
   - **Start with computer**: autostart on login (on by default)
   - **Quit gadse**
-- Lost the cat? Start the app again and it walks back to the bottom-right corner.
+- Lost the cat? Start the app again and she's back in the bottom-right corner.
 
 ## Development (Windows)
 

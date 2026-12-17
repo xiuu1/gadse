@@ -1716,18 +1716,23 @@ const mover = win
       },
       async flush() {
         this.busy = true;
-        while (this.pending) {
-          const wait = this.sent + MOVE_MS - performance.now();
-          if (wait > 2) await new Promise((r) => setTimeout(r, wait));
-          const [x, y] = this.pending;
-          this.pending = null;
-          const at = `${Math.round(x * winInfo.scale)},${Math.round(y * winInfo.scale)}`;
-          if (at === this.at) continue;
-          this.at = at;
-          this.sent = performance.now();
-          await win.setPosition(new TAURI.dpi.LogicalPosition(x, y));
+        try {
+          while (this.pending) {
+            const wait = this.sent + MOVE_MS - performance.now();
+            if (wait > 2) await new Promise((r) => setTimeout(r, wait));
+            const [x, y] = this.pending;
+            this.pending = null;
+            const at = `${Math.round(x * winInfo.scale)},${Math.round(y * winInfo.scale)}`;
+            if (at === this.at) continue;
+            this.at = at;
+            this.sent = performance.now();
+            // (a move that fails is skipped: it mustn't leave her busy for good,
+            // or everything that waits for idle() would wait forever)
+            await win.setPosition(new TAURI.dpi.LogicalPosition(x, y)).catch(() => { this.at = null; });
+          }
+        } finally {
+          this.busy = false;
         }
-        this.busy = false;
       },
       async idle() {
         while (this.busy) await new Promise((r) => setTimeout(r, 10));
@@ -2083,6 +2088,7 @@ async function goHome() {
   await win.setPosition(new TAURI.dpi.PhysicalPosition(x, y));
   await refreshWindowInfo();
   placeLetter();
+  if (intro) intro.refresh(); // (the parcel's perspective)
 }
 
 // ---------------------------------------------------------------------------

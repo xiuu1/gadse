@@ -74,6 +74,9 @@ fn load_settings(app: &AppHandle) -> Settings {
 
 /// Settings from before there were modes say what she did with two switches.
 fn read_settings(stored: Option<&str>) -> Settings {
+    // (a file saved by Notepad or PowerShell may start with a byte order mark,
+    // which serde_json won't read: it'd reset everything to the defaults)
+    let stored = stored.map(|s| s.trim_start_matches('\u{feff}'));
     let mut settings: Settings = stored.and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default();
     if !MODES.iter().any(|(id, _)| *id == settings.mode) {
         settings.mode = if settings.roam == Some(false) { "stay" } else { "wander" }.into();
@@ -87,9 +90,20 @@ fn save_settings(app: &AppHandle, settings: &Settings) {
             let _ = fs::create_dir_all(dir);
         }
         if let Ok(json) = serde_json::to_string_pretty(settings) {
-            let _ = fs::write(path, json);
+            let _ = write_whole(&path, &json);
         }
     }
+}
+
+/// Written next to it first, then swapped in: a write cut short (power cut,
+/// crash) never leaves a half file, which would read as no settings at all
+/// (the parcel again, her name gone, autostart back on).
+fn write_whole(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, text)?;
+    fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = fs::remove_file(&tmp);
+    })
 }
 
 /// Puts the cat window on the top layer, or on the desktop layer (below all
@@ -735,7 +749,7 @@ fn hers_at(window: &WebviewWindow, cursor: [i32; 2]) -> bool {
     let Ok(hwnd) = window.hwnd() else { return true };
     unsafe {
         let at = WindowFromPoint(POINT { x: cursor[0], y: cursor[1] });
-        !at.is_null() && GetAncestor(at, GA_ROOT) == hwnd.0 as _
+        !at.is_null() && std::ptr::eq(GetAncestor(at, GA_ROOT), hwnd.0 as _)
     }
 }
 
@@ -935,5 +949,20 @@ mod tests {
         assert_eq!(mode(r#"{"mode":"stay","roam":true,"follow":true}"#), "stay");
         let json = serde_json::to_string(&read_settings(Some(r#"{"roam":false}"#))).unwrap();
         assert!(json.contains(r#""mode":"stay""#) && !json.contains("roam"));
+        // a byte order mark in front doesn't lose her settings
+        let bom = read_settings(Some("\u{feff}{\"mode\":\"stay\",\"intro_done\":true,\"name\":\"MO\"}"));
+        assert!(bom.mode == "stay" && bom.intro_done && bom.name == "MO");
+    }
+
+    #[test]
+    fn settings_replaced_whole() {
+        let dir = std::env::temp_dir().join(format!("gadse-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        write_whole(&path, r#"{"mode":"stay","name":"A LONG NAME"}"#).unwrap();
+        write_whole(&path, r#"{"mode":"wander"}"#).unwrap(); // (shorter: nothing of the old one left over)
+        assert_eq!(fs::read_to_string(&path).unwrap(), r#"{"mode":"wander"}"#);
+        assert!(!path.with_extension("json.tmp").exists());
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -12,7 +12,7 @@ Everything is in her right-click menu.
 1. Run **`gadse_0.1.0_x64-setup.exe`**.
 2. If Windows shows *"Windows protected your PC"*: click **More info → Run anyway**.
    (The app isn't code-signed, so Windows doesn't recognise the publisher.)
-3. Click through the installer. The cat appears in the bottom-right corner of your screen.
+3. Click through the installer. Her parcel appears in the middle of your screen (see *First start*).
 
 ### macOS
 
@@ -39,7 +39,7 @@ After you quit her, or if *Start with computer* is off:
 - **Behind your windows?** With *Always on top* off she stays on the desktop.
   Show the desktop (**Win + D** on Windows, **F11** or **fn + F11** on a Mac) to see her.
 - **Off screen or lost?** Start gadse again the same way as above. She's still running,
-  so no second cat appears: she walks back to the bottom-right corner.
+  so no second cat appears: she's back in the bottom-right corner.
 
 ## Quit
 
