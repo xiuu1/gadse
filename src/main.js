@@ -131,6 +131,12 @@ function brainTick() {
     return feel("sit", rand(4000, 8000), { drift: 0.3, ...look });
   }
 
+  // the cucumber's out, but she's had enough of it: it's put away and she
+  // gets on with her day
+  if (following && (now - cucumberMoved > CUCUMBER_STILL || now - cucumberSince > (mood.energy < 0.28 ? CUCUMBER_TIRED : CUCUMBER_LONG))) {
+    putCucumberAway();
+    return feel("sit", rand(4000, 7000), { lookX: rand(-2, 2), drift: 0.4 });
+  }
   // the cucumber's out: she has eyes for nothing else. She sits up (no
   // lying down, no dozing off) and watches it, keen.
   // Held close and she's kept waiting: a paw reaches for it, a little
@@ -174,7 +180,7 @@ function brainTick() {
     return;
   }
   // rarer still, she puffs up into a ball and floats off for a bit
-  if (roam && !cat.letterAt && mood.energy > 0.4 && now - lastFloat > FLOAT_GAP && Math.random() < 0.0005) {
+  if (roam && !cat.letterAt && mood.energy > 0.4 && now - lastFloat > FLOAT_GAP && Math.random() < 0.0007) {
     startFloat();
     return;
   }
@@ -467,11 +473,19 @@ let following = false; // the cucumber's out
 // px of the screen (the page in the preview), physical in the app; seen: her
 // window is what's under it (no other window covers her there)
 const cursor = { x: null, y: null, seen: true };
+// She doesn't watch it forever: left still for a while, or out for long (or
+// once she's worn out), she loses interest and it's put away
+const CUCUMBER_STILL = 3 * 60_000, CUCUMBER_LONG = 10 * 60_000, CUCUMBER_TIRED = 60_000;
+let cucumberSince = 0, cucumberMoved = 0; // out since, last moved
+function cursorAt(x, y) {
+  if (cursor.x == null || Math.abs(x - cursor.x) + Math.abs(y - cursor.y) > 3) cucumberMoved = Date.now();
+  cursor.x = x;
+  cursor.y = y;
+}
 const CUCUMBER_TIP = [42, 40]; // where the pointer's tip is on the cucumber (cucumber.html)
 let cucumberImg = null; // the preview's cucumber (a box on the pointer, the slice in it)
 if (!win) window.addEventListener("pointermove", (e) => {
-  cursor.x = e.clientX;
-  cursor.y = e.clientY;
+  cursorAt(e.clientX, e.clientY);
   if (cucumberImg) cucumberImg.style.transform = `translate(${cursor.x - CUCUMBER_TIP[0]}px, ${cursor.y - CUCUMBER_TIP[1]}px)`;
 });
 // it grows onto the pointer and shrinks away again (cucumber.html does the
@@ -496,7 +510,10 @@ function setCucumber(out, instant = false) {
   // she can't have it: it's put straight away
   if (out && !canTreat()) return putCucumberAway();
   // (just dozing off, she's wide awake again)
-  if (out && !following) dozing = null;
+  if (out && !following) {
+    dozing = null;
+    cucumberSince = cucumberMoved = Date.now();
+  }
   const was = following;
   setFollowing(out);
   if (win) return;
@@ -1277,8 +1294,8 @@ function leaveMarks() {
 // was, landing like being let go. A click lets the air out too.
 // ---------------------------------------------------------------------------
 let floating = null; // { phase: "up" | "down", x0, y0, x, y, vy, top, sim, liftAt, popAt, topEnd, tugAt, tug, last } (times: s on her own clock)
-let lastFloat = Date.now();
-const FLOAT_GAP = 8 * 60 * 60_000; // at least this long between two rides (and from start-up): very rare
+const FLOAT_GAP = 8 * 60 * 60_000; // at least this long between two rides: very rare
+let lastFloat = Date.now() - FLOAT_GAP + 60 * 60_000; // (the first can come an hour after start-up)
 
 async function startFloat() {
   if (floating || held || intro || sleeping || lying() || onBack()) return;
@@ -1737,8 +1754,7 @@ function overCat(x, y) {
 function watchCursor() {
   setIgnore(true); // (until we hear where it is)
   TAURI.event.listen("cursor", ({ payload: [x, y, seen] }) => {
-    cursor.x = x;
-    cursor.y = y;
+    cursorAt(x, y);
     cursor.seen = seen !== 0;
     if (drag || press || introPress) return setIgnore(false);
     setIgnore(!overCat((x - winInfo.x) / winInfo.scale, (y - winInfo.y) / winInfo.scale));
