@@ -1126,20 +1126,49 @@ const NOTES = [
   "current mood:\ncucumber",
   "inventory:\n1 sock. 1 leaf.",
   "note to self:\nmore naps",
+  "the sock has\na family now",
+  "the bug came back.\nwe're cool now",
+  "close ur tabs.\nthey look tired",
+  "proud of u.\nnow pet me",
+  "my paws are\ncold. ur fault",
+  "the sock family\nis growing",
+  "the bug pays rent\nnow",
+  "the sunbeam moved.\ni filed a complaint",
+  "u are tolerable.\nvery",
+  "thinking of u.\nalso of cucumbers",
+  "ur pc is\na mess. i like it",
+  "the mouse is\nnot a real mouse.\ni checked",
+  "u clicked\nso many things.\nproud of u",
+  "i saw what\nu searched",
+  "i went to\nthe edge of\nthe screen.\nscary",
+  "u're alright.\nfor a human",
+  "ur my favourite.\ndon't tell the sock",
+  "i let u\nlive here",
+  "u are acceptable\nwarmth",
+  "i licked this note.\nsorry",
+  "i tried to write\na poem.\nit was meow",
 ];
-let noteBag = [];
+// each once before any repeats, and she remembers which ones she's brought
+// across restarts (by their text, so notes added later still count as new)
+const SHOWN_KEY = "gadse.notesShown";
+let noteBag = null;
 function pickNote() {
   const h = new Date().getHours();
   if ((h >= 23 || h < 4) && Math.random() < 0.4) return "it's late.\ngo to bed.\ni'll keep watch";
-  if (!noteBag.length) {
-    // each once before any repeats
-    noteBag = [...NOTES];
+  if (!noteBag || !noteBag.length) {
+    let shown = new Set();
+    if (!noteBag) { // (first one since she started: carry on from last time)
+      try { shown = new Set(JSON.parse(localStorage.getItem(SHOWN_KEY)) || []); } catch {}
+    }
+    noteBag = NOTES.filter((n) => !shown.has(n));
+    if (!noteBag.length) noteBag = [...NOTES];
     for (let i = noteBag.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [noteBag[i], noteBag[j]] = [noteBag[j], noteBag[i]];
     }
   }
   const note = noteBag.pop();
+  try { localStorage.setItem(SHOWN_KEY, JSON.stringify(NOTES.filter((n) => !noteBag.includes(n)))); } catch {}
   return note.includes("{name}") ? (catName ? note.replace("{name}", catName) : "i love u") : note;
 }
 
@@ -2236,5 +2265,5 @@ window.GadseDebug = {
   mood, cat, dev: devCommand, intro: startIntro, get introNow() { return intro; }, get name() { return catName; }, walk: startWalk, get at() { return [mover.x, mover.y]; }, outing: startOuting, float: startFloat, dropFloat, get floating_() { return floating && floating.phase; }, setSize,
   chase: startChase, get chasing() { return chase && chase.phase; },
   get walking() { return !!walk; }, get following() { return following; }, cucumber: setCucumber, feed, get sleeping() { return sleeping; },
-  get outing_() { return outing && outing.phase; }, get letter() { return cat.letterAt; },
+  get outing_() { return outing && outing.phase; }, get letter() { return cat.letterAt; }, pickNote,
 };
