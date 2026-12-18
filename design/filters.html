@@ -1,0 +1,70 @@
+<!doctype html>
+<!-- Dev-only: the fur filter variants that were measured for CPU, side by side
+     with how she looks now. Each cat gets its own copy of the filters, so each
+     row changes only its own cats. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>gadse – fur filter variants</title>
+    <link rel="stylesheet" href="../src/styles.css" />
+    <style>
+      html, body { overflow: auto; background: #e9e6e1; font: 13px system-ui, sans-serif; color: #3a332c; }
+      h1 { font-size: 18px; font-weight: 600; margin: 18px 20px 4px; }
+      p.lead { margin: 0 20px 14px; color: #6b6158; max-width: 820px; }
+      .row { display: grid; grid-template-columns: 150px repeat(3, 190px); gap: 10px; padding: 0 16px 10px; align-items: center; }
+      .row.head { font-weight: 600; color: #6b6158; }
+      .name b { display: block; font-size: 14px; color: #3a332c; }
+      .name span { color: #7a6f65; }
+      .name i { display: block; font-style: normal; margin-top: 4px; color: #5d7a4a; }
+      .art { position: relative; width: 190px; height: 203px; background: #f6f4f0; border-radius: 12px; overflow: hidden; }
+      .art svg.cat { position: absolute; left: 0; top: 0; width: 190px; height: 203px; }
+      .row.now .art { outline: 2px solid #3a332c; }
+    </style>
+  </head>
+  <body>
+    <h1>Fur filter variants</h1>
+    <p class="lead">The top row is how she looks now. Each row below takes one part of her fur filter away. The CPU numbers are from paired runs at 12 fps while she sits; none of them held up when repeated, so nothing here has been changed in the app.</p>
+    <div class="row head"><div></div><div>sitting</div><div>lying</div><div>asleep</div></div>
+    <div id="rows"></div>
+
+    <script src="../src/cat.js"></script>
+    <script>
+      const PRE_GOO = '<feGaussianBlur in="SourceGraphic" stdDeviation="3.2" result="soft" /><feColorMatrix in="soft" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -10" result="src" />';
+      const PRE_FUR = '<feOffset in="SourceGraphic" result="src" />';
+      const WOB = '<feTurbulence type="fractalNoise" baseFrequency="0.028" numOctaves="2" seed="4" result="wob" />';
+      const GRAIN = '<feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="1" result="grain" />';
+      const rebuild = (make) => (svg) => {
+        for (const f of svg.querySelectorAll('filter[id^="fur"]:not([id^="furface"])')) f.innerHTML = make(f.id.startsWith("furgoo") ? PRE_GOO : PRE_FUR);
+      };
+      const VARIANTS = [
+        { name: "As she is now", note: "outline wobble + grain on the head and body; the body's parts merged with a blur", cls: "now", apply: () => {} },
+        { name: "No outline wobble", note: "keeps the fine grain; the slow waviness of her outline goes", cpu: "one pair −12, repeats +2 and +6: no saving",
+          apply: rebuild((pre) => pre + GRAIN + '<feDisplacementMap in="src" in2="grain" scale="3.2" xChannelSelector="R" yChannelSelector="G" />') },
+        { name: "No grain", note: "keeps the wobble; the fine fuzzy edge goes", cpu: "−1, within the noise",
+          apply: rebuild((pre) => pre + WOB + '<feDisplacementMap in="src" in2="wob" scale="5" xChannelSelector="R" yChannelSelector="G" />') },
+        { name: "No distortion at all", note: "neither wobble nor grain: clean edges", cpu: "−2, within the noise",
+          apply: rebuild((pre) => pre) },
+        { name: "No merge blur", note: "body parts no longer melt into one shape (tail, feet, neck show their joins)", cpu: "−4, within the noise",
+          apply: (svg) => svg.querySelectorAll('filter[id^="furgoo"] feGaussianBlur').forEach((b) => b.setAttribute("stdDeviation", "0")) },
+        { name: "No body filter", note: "the body, tail and arms drawn plain: no merge, no wobble, no grain", cpu: "one pair −6, repeats 0 and 0: no saving",
+          apply: (svg) => svg.querySelectorAll('[filter*="furgoo"]').forEach((e) => e.removeAttribute("filter")) },
+        { name: "No head filter", note: "the head and ears drawn plain", cpu: "0",
+          apply: (svg) => svg.querySelectorAll('[filter^="url(#fur"]:not([filter*="furgoo"]):not([filter*="furface"])').forEach((e) => e.removeAttribute("filter")) },
+      ];
+      const rows = document.getElementById("rows");
+      for (const v of VARIANTS) {
+        const row = document.createElement("div");
+        row.className = "row " + (v.cls || "");
+        row.innerHTML = `<div class="name"><b>${v.name}</b><span>${v.note}</span>${v.cpu ? `<i>CPU: ${v.cpu}</i>` : ""}</div>`;
+        for (const state of ["sit", "lie", "sleep"]) {
+          const art = document.createElement("div");
+          art.className = "art";
+          row.appendChild(art);
+          const cat = GadseRig.create(art, { state });
+          v.apply(cat.el);
+        }
+        rows.appendChild(row);
+      }
+    </script>
+  </body>
+</html>
