@@ -217,8 +217,9 @@ function nextFangPhase(on) {
 nextFangPhase(Math.random() < 0.1); // rarely already a vampire when she starts
 
 function fangTick() {
-  // don't grow or lose fangs while being looked at closely (held)
-  if (!held && Date.now() > fangPhase.until) nextFangPhase(!fangPhase.on);
+  // don't grow or lose fangs while being looked at closely (held), and
+  // none at all while she's arriving (the intro starts her without them)
+  if (!held && !intro && Date.now() > fangPhase.until) nextFangPhase(!fangPhase.on);
 }
 
 // ---------------------------------------------------------------------------
@@ -2186,6 +2187,7 @@ function startIntro(again = false) {
   dozing = null;
   brainPaused = false;
   strollOn = null;
+  nextFangPhase(false); // (never a vampire in the intro: a whole off phase from here)
   const me = (intro = introLast = GadseIntro.create({
     stage, svg, cat, named: catName,
     // the window doesn't take the keyboard by itself (focus: false)
