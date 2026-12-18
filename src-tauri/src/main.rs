@@ -649,9 +649,9 @@ fn surfaces() -> Vec<[i32; 3]> {
 // ---------------------------------------------------------------------------
 // Out of sight: whether anyone can see her right now (main.js asks every half
 // second). `rect` is her body on the screen (physical px: left, top, right,
-// bottom). 2: no one's there at all, the screen is locked (or a screen saver
-// runs, or another user's session is on screen): she waits, her whole life
-// paused. 1: she isn't drawn, a game has the screen to itself (exclusive
+// bottom). 2: no one's there at all, the screen is locked or off (or a
+// screen saver runs, or another user's session is on screen): she waits,
+// her whole life paused. 1: she isn't drawn, a game has the screen to itself (exclusive
 // fullscreen) or one window in front of her covers all of her. 0: seen.
 // Anything uncertain counts as seen: a cat left frozen in view would be far
 // worse than one drawn for no one. Also: how long (s) since anyone last
@@ -662,6 +662,45 @@ fn surfaces() -> Vec<[i32; 3]> {
 fn out_of_sight(app: AppHandle, rect: [i32; 4]) -> (u8, u32) {
     (sight(&app, rect), idle_secs())
 }
+
+/// Whether the display is on (dimmed counts as on): Windows says so whenever
+/// it changes (watch_display), and once at the start.
+static DISPLAY_ON: AtomicBool = AtomicBool::new(true);
+
+#[cfg(windows)]
+fn watch_display() {
+    use windows_sys::Win32::{
+        System::{
+            Power::{PowerSettingRegisterNotification, DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS, POWERBROADCAST_SETTING},
+            SystemServices::GUID_CONSOLE_DISPLAY_STATE,
+        },
+        UI::WindowsAndMessaging::{DEVICE_NOTIFY_CALLBACK, PBT_POWERSETTINGCHANGE},
+    };
+    unsafe extern "system" fn changed(_: *const std::ffi::c_void, kind: u32, setting: *const std::ffi::c_void) -> u32 {
+        if kind == PBT_POWERSETTINGCHANGE && !setting.is_null() {
+            let s = &*(setting as *const POWERBROADCAST_SETTING);
+            if s.DataLength >= 4 { // (the only setting asked for: GUID_CONSOLE_DISPLAY_STATE)
+                let state = std::ptr::read_unaligned(s.Data.as_ptr() as *const u32);
+                DISPLAY_ON.store(state != 0, Ordering::Relaxed); // 0 off, 1 on, 2 dimmed
+            }
+        }
+        0
+    }
+    // (both live as long as the app: never unregistered)
+    let params = Box::leak(Box::new(DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS { Callback: Some(changed), Context: std::ptr::null_mut() }));
+    let mut handle = std::ptr::null_mut();
+    unsafe {
+        PowerSettingRegisterNotification(
+            &GUID_CONSOLE_DISPLAY_STATE,
+            DEVICE_NOTIFY_CALLBACK,
+            params as *mut DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS as _,
+            &mut handle,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn watch_display() {}
 
 #[cfg(windows)]
 fn idle_secs() -> u32 {
@@ -690,6 +729,11 @@ fn sight(app: &AppHandle, rect: [i32; 4]) -> u8 {
         },
     };
 
+    // (off, but someone just touched the mouse or keyboard: it's coming back
+    // on, or a message saying it is went missing; either way, she's seen)
+    if !DISPLAY_ON.load(Ordering::Relaxed) && idle_secs() >= 2 {
+        return 2;
+    }
     let mut state = 0;
     if unsafe { SHQueryUserNotificationState(&mut state) } == 0 {
         if state == QUNS_NOT_PRESENT {
@@ -1003,6 +1047,7 @@ fn main() {
             }
             init_autostart(&handle);
             watch_cursor(handle.clone());
+            watch_display();
 
             // Clicking the cat brings it to the front; in desktop mode, sink it back
             // under the other windows as soon as you click somewhere else.
