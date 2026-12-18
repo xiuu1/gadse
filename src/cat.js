@@ -1604,6 +1604,21 @@
       requestAnimationFrame(frame);
     }
 
+    // Out of sight (her window covered, the screen locked or off: see
+    // setHidden), she isn't drawn at all: no frames are asked for. What she
+    // does goes on (main.js decides that on a clock of its own); only how
+    // she looks waits, and catches up from where she is when she's seen
+    // again. Never while something hangs on her frames: a fall (it moves
+    // her window), being held, puffing up into a ball (main.js waits for it).
+    let hidden = false, paused = false;
+    const mayPause = () => hidden && !held && !fall.on && !bal.on && sp.puff.x < 0.01 && !smack;
+    function resume() {
+      if (!paused) return;
+      paused = false;
+      last = performance.now() - 1000 / FPS; // (drawn at once, a frame's step on)
+      requestAnimationFrame(frame);
+    }
+
     // ---- the ball ----
     // Floating, the ball sways a little, like something hanging in the air
     // (it tips over backwards in apply: the legs, then the face)
@@ -1622,6 +1637,7 @@
 
     // ---- per-frame ----
     function frame(now) {
+      if (mayPause()) return void (paused = true);
       if (now - last < 1000 / fpsNow() - 4) return void next();
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
@@ -2916,8 +2932,15 @@
         fall.v = 0;
         fall.onMove = onMove;
         fall.on = true;
+        resume();
+      },
+      // out of sight or back in it (main.js): see mayPause
+      setHidden(h) {
+        hidden = !!h;
+        if (!hidden) resume();
       },
       setHeld(h) {
+        if (h) resume();
         if (held && !h && !fall.on) {
           sp.squash.x = 0.84; // land
           sp.squash.v = 0;
@@ -2928,7 +2951,7 @@
       setVelocity(vx, vy) { vel.x = vx; vel.y = vy; },
       // puffed up into a ball (sitting): she swells and tips over backwards,
       // legs first; off, the air rushes out and she tips back
-      setBall(on) { bal.on = !!on; wake(); },
+      setBall(on) { bal.on = !!on; resume(); wake(); },
       // she wriggles, trying to get back down
       ballTug(strength = 1) {
         sp.flip.v += (Math.random() < 0.5 ? -1 : 1) * 70 * strength;

@@ -84,6 +84,8 @@ function chooseState() {
 }
 
 function brainTick() {
+  // the screen locked, she waits (see lookWhetherSeen); a walk stops where she is
+  if (away) return void (walk && stopWalk());
   const now = Date.now();
   // awake, full to empty in about 25 min (walking tires her faster); a nap
   // takes her from tired to full in about 7 min.
@@ -413,6 +415,7 @@ function beginWalk(x, y, toX, kind, onArrive, running, toY = y) {
   const dir = Math.abs(ux) < 0.1 ? cat.facing : ux > 0 ? 1 : -1;
   if (Math.abs(toY - y) > 1) roamedUp = true;
   const W = WALKS[kind];
+  seen();
   walk = {
     ux, uy, x, y, toX, toY, t0: now, last: now, onArrive,
     speed: W.pxs || (28 + 18 * mood.energy) * W.speed,
@@ -763,6 +766,7 @@ setInterval(async () => {
     const now = performance.now();
     const angle = Math.atan2(y - mover.y, x - mover.x), ux = Math.cos(angle);
     const dir = Math.abs(ux) < 0.1 ? cat.facing : ux > 0 ? 1 : -1;
+    seen();
     walk = { follow: true, b, angle, dir, v: 0, x: mover.x, y: mover.y, t0: now, last: now };
     cat.setPace(0);
     cat.setFacing(dir, Math.sin(angle));
@@ -2258,12 +2262,34 @@ async function centerIntro(me) {
     watchCursor();
     if (await TAURI.core.invoke("is_dev")) startStats();
     setInterval(() => { if (!drag && !walk && !floating) refreshWindowInfo(); }, 2000);
+    setInterval(lookWhetherSeen, 500);
   }
   if (!introDone && !intro) startIntro();
   stage.classList.remove("booting");
   if (!intro) feel("sit", 3000);
   setInterval(brainTick, 1000);
 })();
+
+// Out of sight (under a window, a fullscreen game: see out_of_sight in
+// main.rs), she isn't drawn: cat.setHidden. Only while she stays where she
+// is: walking, she could step out from under the window between two looks.
+// Hidden only once she's been out of sight for 2 s; seen again, at once.
+// With the screen locked no one's there at all: she isn't drawn, and her
+// whole life waits (brainTick): she doesn't tire, miss you or bring letters.
+let unseenFor = 0, away = false;
+async function lookWhetherSeen() {
+  const r = svg.getBoundingClientRect(), s = winInfo.scale;
+  const rect = [winInfo.x + r.left * s, winInfo.y + r.top * s, winInfo.x + r.right * s, winInfo.y + r.bottom * s].map(Math.round);
+  const sight = await TAURI.core.invoke("out_of_sight", { rect }).catch(() => 0);
+  away = sight === 2;
+  const out = sight === 1 && !walk && !drag && !floating && !intro && !mover.busy;
+  unseenFor = out ? unseenFor + 1 : 0;
+  cat.setHidden(away || unseenFor >= 4);
+}
+function seen() {
+  unseenFor = 0;
+  cat.setHidden(false);
+}
 
 // handy for previewing: GadseDebug.cat.setState("lie-watch"), GadseDebug.mood.energy = 0.2,
 // GadseDebug.cucumber(true) (the preview has no menu)

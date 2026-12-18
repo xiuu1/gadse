@@ -647,6 +647,92 @@ fn surfaces() -> Vec<[i32; 3]> {
 }
 
 // ---------------------------------------------------------------------------
+// Out of sight: whether anyone can see her right now (main.js asks every half
+// second). `rect` is her body on the screen (physical px: left, top, right,
+// bottom). 2: no one's there at all, the screen is locked (or a screen saver
+// runs, or another user's session is on screen): she waits, her whole life
+// paused. 1: she isn't drawn, a game has the screen to itself (exclusive
+// fullscreen) or one window in front of her covers all of her. 0: seen.
+// Anything uncertain counts as seen: a cat left frozen in view would be far
+// worse than one drawn for no one.
+// ---------------------------------------------------------------------------
+#[cfg(windows)]
+#[tauri::command]
+fn out_of_sight(app: AppHandle, rect: [i32; 4]) -> u8 {
+    use windows_sys::Win32::{
+        Foundation::{BOOL, HWND, LPARAM, RECT},
+        Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS},
+        UI::{
+            Shell::{SHQueryUserNotificationState, QUNS_NOT_PRESENT, QUNS_RUNNING_D3D_FULL_SCREEN},
+            WindowsAndMessaging::{
+                EnumWindows, GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, GWL_EXSTYLE,
+                WS_EX_TRANSPARENT,
+            },
+        },
+    };
+
+    let mut state = 0;
+    if unsafe { SHQueryUserNotificationState(&mut state) } == 0 {
+        if state == QUNS_NOT_PRESENT {
+            return 2;
+        }
+        if state == QUNS_RUNNING_D3D_FULL_SCREEN {
+            return 1;
+        }
+    }
+
+    let Some(Ok(hwnd)) = app.get_webview_window("main").map(|w| w.hwnd()) else { return 0 };
+    struct Look {
+        cat: HWND,
+        body: [i32; 4],
+        covered: bool,
+    }
+    // the windows in front of hers, front to back, until hers
+    unsafe extern "system" fn look(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let l = &mut *(lparam as *mut Look);
+        if hwnd == l.cat {
+            return 0;
+        }
+        if IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
+            return 1;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == std::process::id() {
+            return 1; // her own (the marks over her are see-through)
+        }
+        if GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT != 0 {
+            return 1; // click-through overlays, likely see-through
+        }
+        let mut cloaked = 0u32;
+        DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED as u32, &mut cloaked as *mut u32 as *mut _, 4);
+        if cloaked != 0 {
+            return 1;
+        }
+        let mut r: RECT = std::mem::zeroed();
+        let size = std::mem::size_of::<RECT>() as u32;
+        if DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS as u32, &mut r as *mut RECT as *mut _, size) != 0 {
+            return 1;
+        }
+        let [x0, y0, x1, y1] = l.body;
+        if r.left <= x0 && r.top <= y0 && r.right >= x1 && r.bottom >= y1 {
+            l.covered = true;
+            return 0;
+        }
+        1
+    }
+    let mut l = Look { cat: hwnd.0 as HWND, body: rect, covered: false };
+    unsafe { EnumWindows(Some(look), &mut l as *mut Look as LPARAM) };
+    l.covered as u8
+}
+
+#[cfg(not(windows))]
+#[tauri::command]
+fn out_of_sight(_app: AppHandle, _rect: [i32; 4]) -> u8 {
+    0
+}
+
+// ---------------------------------------------------------------------------
 // The cursor: her window is click-through but for the cat herself, so the page
 // has to know when the cursor is over it (and, with the cucumber out, where it
 // is anywhere). Watching it here costs next to nothing; the page only hears
@@ -869,7 +955,7 @@ fn main() {
         }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .invoke_handler(tauri::generate_handler![
-            show_menu, menu_open, menu_pick, menu_close, is_dev, get_settings, set_setting, surfaces, cucumber, lift_marks, quit
+            show_menu, menu_open, menu_pick, menu_close, is_dev, get_settings, set_setting, surfaces, out_of_sight, cucumber, lift_marks, quit
         ])
         .setup(|app| {
             // macOS: no Dock icon, the cat is the whole app (unless the dev panel is open).
