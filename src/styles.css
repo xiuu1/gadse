@@ -2,7 +2,6 @@
   --ink: #161413;
   --chalk: #dedad2;
   --pink: #f0a3b1;
-  --dream: #8db6cc;
 }
 
 html,
@@ -241,4 +240,3 @@ body {
   pointer-events: auto;
   transition-delay: 0s, 0s, 0s, 0.08s, 0.08s;
 }
-.intro-form button.nope { animation: intronope 0.3s; }

@@ -77,11 +77,24 @@ fn read_settings(stored: Option<&str>) -> Settings {
     // (a file saved by Notepad or PowerShell may start with a byte order mark,
     // which serde_json won't read: it'd reset everything to the defaults)
     let stored = stored.map(|s| s.trim_start_matches('\u{feff}'));
-    let mut settings: Settings = stored.and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default();
+    let mut settings = stored.and_then(parse_settings).unwrap_or_default();
     if !MODES.iter().any(|(id, _)| *id == settings.mode) {
         settings.mode = if settings.roam == Some(false) { "stay" } else { "wander" }.into();
     }
     settings
+}
+
+/// One unreadable value (say a hand-edited `"size": "big"`) only drops that
+/// value: the rest, her name too, is kept.
+fn parse_settings(text: &str) -> Option<Settings> {
+    let mut value: serde_json::Value = serde_json::from_str(text).ok()?;
+    if let Some(fields) = value.as_object_mut() {
+        fields.retain(|key, field| {
+            let one = serde_json::json!({ key.as_str(): field.clone() });
+            serde_json::from_value::<Settings>(one).is_ok()
+        });
+    }
+    serde_json::from_value(value).ok()
 }
 
 fn save_settings(app: &AppHandle, settings: &Settings) {
@@ -100,7 +113,12 @@ fn save_settings(app: &AppHandle, settings: &Settings) {
 /// (the parcel again, her name gone, autostart back on).
 fn write_whole(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, text)?;
+    {
+        use std::io::Write;
+        let mut file = fs::File::create(&tmp)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?; // (on disk before the swap, or a power cut could keep an empty file)
+    }
     fs::rename(&tmp, path).inspect_err(|_| {
         let _ = fs::remove_file(&tmp);
     })
@@ -165,7 +183,8 @@ fn place_above(window: &WebviewWindow, below: &WebviewWindow, topmost: bool) {
     }
 }
 
-/// macOS: both sit on the same level as each other; that's enough.
+/// macOS: both sit on the same level as each other (no order between them is
+/// guaranteed, but the marks are click-through and mostly clear of her).
 #[cfg(not(windows))]
 fn place_above(_window: &WebviewWindow, _below: &WebviewWindow, _topmost: bool) {}
 
@@ -206,9 +225,13 @@ fn attach_to_desktop(window: &WebviewWindow, on_desktop: bool) {
 }
 
 /// macOS: a window level just below normal windows but above the desktop icons.
+/// Only ever set, never unset: unsetting it puts the window back on the normal
+/// level, which would undo the floating level apply_layer has just set.
 #[cfg(not(windows))]
 fn attach_to_desktop(window: &WebviewWindow, on_desktop: bool) {
-    let _ = window.set_always_on_bottom(on_desktop);
+    if on_desktop {
+        let _ = window.set_always_on_bottom(true);
+    }
 }
 
 /// Changes the stored settings and saves them; returns what they are now.
@@ -665,6 +688,7 @@ fn out_of_sight(app: AppHandle, rect: [i32; 4]) -> (u8, u32) {
 
 /// Whether the display is on (dimmed counts as on): Windows says so whenever
 /// it changes (watch_display), and once at the start.
+#[cfg(windows)]
 static DISPLAY_ON: AtomicBool = AtomicBool::new(true);
 
 #[cfg(windows)]
@@ -1102,6 +1126,9 @@ mod tests {
         // a byte order mark in front doesn't lose her settings
         let bom = read_settings(Some("\u{feff}{\"mode\":\"stay\",\"intro_done\":true,\"name\":\"MO\"}"));
         assert!(bom.mode == "stay" && bom.intro_done && bom.name == "MO");
+        // one unreadable value only loses that one
+        let bad = read_settings(Some(r#"{"size":"big","intro_done":true,"name":"MO"}"#));
+        assert!(bad.size == 0.85 && bad.intro_done && bad.name == "MO");
     }
 
     #[test]

@@ -754,7 +754,6 @@ setInterval(async () => {
     farSince = 0;
     strollOn = null;
     dozing = null;
-    brainPaused = false;
     if (lying() || onBack()) {
       feel("sit", 1200);
       lockedUntil = Date.now() + 1100;
@@ -837,7 +836,7 @@ function stopWalk(touched = false) {
 // simply sits down. Now and then she changes her mind before even running.
 // Interrupted like a walk (stopWalk).
 // ---------------------------------------------------------------------------
-let chase = null; // { phase: "focus" | "run", ending, timer }
+let chase = null; // { phase: "focus" | "run", timer }
 
 function endChase() {
   if (!chase) return;
@@ -872,7 +871,7 @@ async function startChase(ending) {
     const toX = x + dir * Math.min(dir > 0 ? roomR : roomL, far * size);
     const gone = !ending && Math.random() < 0.12; // not worth it after all
 
-    const c = (chase = { phase: "focus", ending: end, timer: 0 });
+    const c = (chase = { phase: "focus", timer: 0 });
     const next = (ms, fn) => { c.timer = setTimeout(() => { if (chase === c) fn(); }, ms); };
     leaveMarks();
     cat.setFacing(dir);
@@ -1334,15 +1333,14 @@ let lastFloat = Date.now() - FLOAT_GAP + 60 * 60_000; // (the first can come an 
 
 async function startFloat() {
   if (floating || held || intro || sleeping || lying() || onBack()) return;
-  stopWalk();
-  if (outing) cancelOuting();
+  stopWalk(); // (an outing too)
   if (cat.letterAt) cat.clearLetter();
   const b = (floating = { phase: "up" });
   lastFloat = Date.now();
   feel("ball", 1e9);
   cat.setBall(true);
-  await mover.begin();
-  const bounds = await walkBounds(true);
+  await mover.begin().catch(() => {});
+  const bounds = await walkBounds(true).catch(() => null);
   if (floating !== b) return;
   leaveMarks(); // (hearts in the air stay where they are)
   b.x0 = b.x = mover.x;
@@ -1510,7 +1508,7 @@ function wakeUp(startled) {
   if (startled) {
     feel("lie-startled", 900);
     lockedUntil = Date.now() + 900;
-    setTimeout(() => feel("sit", 4000), 650);
+    setTimeout(() => { if (!held && cat.state === "lie-startled") feel("sit", 4000); }, 650);
   } else {
     // waking up slowly: a big yawn first, still lying, then she sits up
     feel("lie-tired", 3800);
@@ -1676,7 +1674,7 @@ function endHeld() {
   if (wasSleeping) wakeGraceUntil = Date.now() + 90_000;
   feel("sit-startled", 700);
   lockedUntil = Date.now() + 700;
-  setTimeout(() => feel("sit", 4000), 700);
+  setTimeout(() => { if (!held && cat.state === "sit-startled") feel("sit", 4000); }, 700);
 }
 
 // ---------------------------------------------------------------------------
@@ -1876,13 +1874,16 @@ async function release(e) {
   if (drag) {
     const d = drag;
     drag = null;
-    await d.starting;
-    await mover.idle();
-    mover.x = d.wx + motion.x - d.sx;
-    mover.y = d.wy + motion.y - d.sy;
-    await dropDown();
+    try {
+      await d.starting;
+      await mover.idle();
+      mover.x = d.wx + motion.x - d.sx;
+      mover.y = d.wy + motion.y - d.sy;
+      await dropDown();
+    } catch {
+      // (a failed call: she lands where she is, but isn't left held for good)
+    }
     endHeld();
-    await mover.idle();
     refreshWindowInfo();
   } else if (press && e.type === "pointerup" && floating) {
     press = null;
@@ -2179,8 +2180,7 @@ function startIntro(again = false) {
   if (intro && !again) return;
   if (introLast) introLast.cleanup();
   intro = null;
-  stopWalk();
-  if (outing) cancelOuting();
+  stopWalk(); // (an outing too)
   cat.clearLetter();
   sleeping = false;
   dozing = null;
@@ -2286,8 +2286,8 @@ async function lookWhetherSeen() {
   const rect = [winInfo.x + r.left * s, winInfo.y + r.top * s, winInfo.x + r.right * s, winInfo.y + r.bottom * s].map(Math.round);
   const [sight, idle] = await TAURI.core.invoke("out_of_sight", { rect }).catch(() => [0, 0]);
   away = sight === 2;
-  const dozing = sleeping && idle >= 180;
-  const out = (sight === 1 || dozing) && !walk && !drag && !floating && !intro && !mover.busy;
+  const nobodyAbout = sleeping && idle >= 180; // (asleep, and no one's touched anything for 3 minutes)
+  const out = (sight === 1 || nobodyAbout) && !walk && !drag && !floating && !intro && !mover.busy;
   unseenFor = out ? unseenFor + 1 : 0;
   cat.setHidden(away || unseenFor >= 4);
 }

@@ -1,6 +1,6 @@
 // Gadse – the first-start intro. A parcel sits where she'll live; tapping it
-// shakes it ("looks like there is mail for u"), the third shake opens it and
-// she peeks out over the rim. Petting her: "oh, a new friend". Then you name
+// shakes it ("mail for u"), the third shake opens it and she peeks out over
+// the rim. Petting her: "a new friend". Then you name
 // her, and she hops out in front of the box, which goes away.
 //
 // Everything here lives inside #stage (her 240×256 box), so it shares her
@@ -27,7 +27,7 @@
     mail: "mail for u",
     friend: "a new friend",
     ask: "give them a name",
-    great: (name) => `perfect match`,
+    great: "perfect match",
     care: (name) => `promise to take good care of ${name} ♡`,
   };
 
@@ -435,7 +435,7 @@
     function pet(side) {
       cat.setState("sit-petted", { tilt: 10 * side });
       cat.bump(0.6); // (no hearts in the intro: she's still getting to know you)
-      setTimeout(() => { if (step >= 4 && step <= 6 && !busy) cat.setState("sit", peekFace); }, 1900);
+      setTimeout(() => { if (!dead && step >= 4 && step <= 6 && !busy) cat.setState("sit", peekFace); }, 1900);
     }
 
     // the name field
@@ -496,21 +496,19 @@
         const v = input.value.trim();
         if (v.length < MIN_NAME) {
           // no name (or just one letter), no go: the field shakes its head
-          for (const n of [input]) {
-            n.classList.remove("nope");
-            void n.offsetWidth;
-            n.classList.add("nope");
-          }
+          input.classList.remove("nope");
+          void input.offsetWidth;
+          input.classList.add("nope");
           input.focus();
           return;
         }
         name = v;
         step = 6;
         input.blur();
-        say(TEXT.great(name), overHead());
+        say(TEXT.great, overHead());
         cat.setState("sit-petted", { tilt: 6 });
         cat.heart(0);
-        setTimeout(() => { if (step === 6) cat.setState("sit", peekFace); }, 1600);
+        setTimeout(() => { if (!dead && step === 6) cat.setState("sit", peekFace); }, 1600);
       });
       Promise.resolve(focus && focus()).finally(() => setTimeout(() => input.focus(), 30));
     }
@@ -771,7 +769,7 @@
       if (n === 5) ask();
       if (n >= 6) {
         name = named || "GADSE";
-        say(TEXT.great(name), overHead());
+        say(TEXT.great, overHead());
       }
       step = Math.min(n, 6);
       if (n >= 7) tap();

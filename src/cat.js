@@ -22,8 +22,10 @@
 //     onBite(i, n) as each chew snaps shut), cat.mouth() (where her mouth is: [x, y, scale] page px)
 //   cat.setLetter(bool, instant?), cat.dropLetter(), cat.pickUpLetter()   (a letter in her mouth / on the floor)
 //   cat.openLetter(text, room?), cat.placeLetter(room), cat.closeLetter(), cat.letterAt, cat.letterPart(el)   (the note above her)
-//   cat.blink(), cat.twitchEar(), cat.bump(), cat.skid(), cat.heart(side), cat.setFangs(bool)
+//   cat.twitchEar(), cat.bump(), cat.skid(), cat.heart(side, delay?), cat.setFangs(bool)
 //   cat.takeMarks()   (hands over the scratch marks and hearts that stay behind on the screen)
+//   cat.setHidden(bool)   (no one can see her: she isn't drawn), cat.clearLetter()
+//   cat.params(), cat.freeze({ trans, yawn, smack, side })   (dev: what she's doing; design pages: a still pose)
 (function () {
   const DEG = Math.PI / 180;
   let uid = 0;
@@ -233,7 +235,6 @@
         { d: "M38 -17 C 50 -22, 62 -25, 76 -25 C 73 -18, 70 -12, 65 -6 L 50 0 L 36 -6 Z", pivot: [54, -12] },
       ],
       earRange: [-36, 14],
-      // flattened cat, so the eyes sit wide apart; slightly tall ovals, thinner rings
       // same round rings as when sitting (the head is drawn 1.4x, so this is
       // about the sitting size on screen), low on the face, wide apart
       eyes: [{ x: -21, y: 1, r: 13 }, { x: 31, y: 0, r: 13.5 }],
@@ -2624,10 +2625,14 @@
         E.at = [ex, ey, sx, sy];
         E.op = hid; // (out of sight, seen from behind)
         E.g.setAttribute("transform", `translate(${f2(ex)} ${f2(ey)}) rotate(${f2(E.side * 10 * pk)}) scale(${sx.toFixed(3)} ${sy.toFixed(3)})`);
-        E.outer.setAttribute("d", ringPath(E.r, E.seed, cur.rough, t, O.seed, other));
-        E.ring.setAttribute("d", ringPath(E.r, E.seed, cur.rough, t, O.seed, other, E.ringW));
-        // (the rings are fully gone well before a yawn's squeeze is complete)
-        E.open.style.opacity = ((1 - shapeFade) * (1 - smooth(0.6, 0.9, Y.squint))).toFixed(3);
+        // (the rings are fully gone well before a yawn's squeeze is complete;
+        // gone, as all the time she's asleep, they aren't worked out at all)
+        const ringsOn = (1 - shapeFade) * (1 - smooth(0.6, 0.9, Y.squint));
+        if (ringsOn >= 0.0005) { // (below that, the opacity reads 0.000)
+          E.outer.setAttribute("d", ringPath(E.r, E.seed, cur.rough, t, O.seed, other));
+          E.ring.setAttribute("d", ringPath(E.r, E.seed, cur.rough, t, O.seed, other, E.ringW));
+        }
+        E.open.style.opacity = ringsOn.toFixed(3);
         E.lid.setAttribute("height", f2((E.r * 2.5 + 12) * lidAmt));
         E.lid.setAttribute("transform", `rotate(${f2(E.side * cur.slant)})`);
         E.happy.style.opacity = clamp(cur.happy, 0, 1).toFixed(3);
@@ -2958,7 +2963,7 @@
       setVelocity(vx, vy) { vel.x = vx; vel.y = vy; },
       // puffed up into a ball (sitting): she swells and tips over backwards,
       // legs first; off, the air rushes out and she tips back
-      setBall(on) { bal.on = !!on; resume(); wake(); },
+      setBall(on) { bal.on = !!on; resume(); },
       // she wriggles, trying to get back down
       ballTug(strength = 1) {
         sp.flip.v += (Math.random() < 0.5 ? -1 : 1) * 70 * strength;
@@ -2966,7 +2971,6 @@
         sp.earFlop.v += 60 * strength;
       },
       get ball() { return clamp(sp.puff.x, 0, 1); },
-      blink() { blinkT = 0; },
       // a big yawn, sitting or lying; false if she can't right now (walking,
       // held, asleep, mid-transition, already yawning...)
       yawn() {
@@ -3014,7 +3018,7 @@
       mouth() {
         const m = mouthAt && mouthAt.face.getScreenCTM();
         if (!m) return null;
-        const r = svg.getBoundingClientRect(), s = svg.createSVGPoint();
+        const s = svg.createSVGPoint();
         s.x = mouthAt.x;
         s.y = mouthAt.y;
         const p = s.matrixTransform(m);
@@ -3029,11 +3033,12 @@
           drift: side * rand(4, 10) + rand(-5, 5), rot: rand(-14, 14), phase: rand(0, 6.28), size: rand(0.7, 0.85),
         });
       },
-      STATES,
     };
-    // whatever she's told, she's drawn again at once (see next)
+    // whatever she's told, she's drawn again soon (see next); only asking
+    // her something (the dev panel polls params) doesn't wake her
+    const ASKING = new Set(["params", "mouth", "letterPart", "footDrop"]);
     for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(api))) {
-      if (typeof d.value === "function") api[k] = (...args) => { wake(); return d.value(...args); };
+      if (typeof d.value === "function" && !ASKING.has(k)) api[k] = (...args) => { wake(); return d.value(...args); };
     }
     return api;
   }
