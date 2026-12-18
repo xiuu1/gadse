@@ -25,7 +25,8 @@ Requires Node.js, Rust and the Visual Studio C++ Build Tools.
 npm install
 npm run dev        # run with live reload
 npm run dev:panel  # same, plus the dev panel
-npm run build      # build the installer (src-tauri/target/release/bundle/nsis)
+npm run build      # build the installer (src-tauri/target/release/bundle/nsis),
+                   # from a copy of src/ without its comments (dist/, see tools/strip.mjs)
 ```
 
 ### Dev panel

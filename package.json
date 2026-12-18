@@ -7,9 +7,10 @@
     "tauri": "tauri",
     "dev": "tauri dev",
     "dev:panel": "tauri dev -- -- --dev",
-    "build": "tauri build"
+    "build": "node tools/strip.mjs && tauri build --config src-tauri/tauri.release.json"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.12.6"
+    "@tauri-apps/cli": "^2.12.6",
+    "esbuild": "^0.28.2"
   }
 }
