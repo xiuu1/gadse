@@ -2276,13 +2276,18 @@ async function centerIntro(me) {
 // Hidden only once she's been out of sight for 2 s; seen again, at once.
 // With the screen locked no one's there at all: she isn't drawn, and her
 // whole life waits (brainTick): she doesn't tire, miss you or bring letters.
+// And asleep, once no one's touched the mouse or keyboard for 3 min, she
+// isn't drawn either: all that stops is her breathing, and nobody's
+// watching that closely. She's drawn again the moment the mouse moves (or
+// she wakes up).
 let unseenFor = 0, away = false;
 async function lookWhetherSeen() {
   const r = svg.getBoundingClientRect(), s = winInfo.scale;
   const rect = [winInfo.x + r.left * s, winInfo.y + r.top * s, winInfo.x + r.right * s, winInfo.y + r.bottom * s].map(Math.round);
-  const sight = await TAURI.core.invoke("out_of_sight", { rect }).catch(() => 0);
+  const [sight, idle] = await TAURI.core.invoke("out_of_sight", { rect }).catch(() => [0, 0]);
   away = sight === 2;
-  const out = sight === 1 && !walk && !drag && !floating && !intro && !mover.busy;
+  const dozing = sleeping && idle >= 180;
+  const out = (sight === 1 || dozing) && !walk && !drag && !floating && !intro && !mover.busy;
   unseenFor = out ? unseenFor + 1 : 0;
   cat.setHidden(away || unseenFor >= 4);
 }

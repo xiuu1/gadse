@@ -654,11 +654,30 @@ fn surfaces() -> Vec<[i32; 3]> {
 // paused. 1: she isn't drawn, a game has the screen to itself (exclusive
 // fullscreen) or one window in front of her covers all of her. 0: seen.
 // Anything uncertain counts as seen: a cat left frozen in view would be far
-// worse than one drawn for no one.
+// worse than one drawn for no one. Also: how long (s) since anyone last
+// touched the mouse or keyboard.
 // ---------------------------------------------------------------------------
 #[cfg(windows)]
 #[tauri::command]
-fn out_of_sight(app: AppHandle, rect: [i32; 4]) -> u8 {
+fn out_of_sight(app: AppHandle, rect: [i32; 4]) -> (u8, u32) {
+    (sight(&app, rect), idle_secs())
+}
+
+#[cfg(windows)]
+fn idle_secs() -> u32 {
+    use windows_sys::Win32::{
+        System::SystemInformation::GetTickCount,
+        UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO},
+    };
+    let mut info = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    if unsafe { GetLastInputInfo(&mut info) } == 0 {
+        return 0;
+    }
+    unsafe { GetTickCount() }.wrapping_sub(info.dwTime) / 1000
+}
+
+#[cfg(windows)]
+fn sight(app: &AppHandle, rect: [i32; 4]) -> u8 {
     use windows_sys::Win32::{
         Foundation::{BOOL, HWND, LPARAM, RECT},
         Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS},
@@ -728,8 +747,8 @@ fn out_of_sight(app: AppHandle, rect: [i32; 4]) -> u8 {
 
 #[cfg(not(windows))]
 #[tauri::command]
-fn out_of_sight(_app: AppHandle, _rect: [i32; 4]) -> u8 {
-    0
+fn out_of_sight(_app: AppHandle, _rect: [i32; 4]) -> (u8, u32) {
+    (0, 0)
 }
 
 // ---------------------------------------------------------------------------
