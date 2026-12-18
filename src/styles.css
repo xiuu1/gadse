@@ -45,7 +45,7 @@ body {
 .cat .sil { fill: var(--ink); }
 .cat .tail { fill: var(--ink); }
 
-/* face: chalky rings, black inside (they poke out of the head). Its lines
+/* face: grainy rings (her fur's grain), black inside (they poke out of the head). Its lines
    are brushed on, with uneven widths; the widths per rig are in cat.js
    (RING_W, LINE_W): the lying head is drawn 1.4x larger and the crouching
    one smaller, so on screen they all look the same. Everything else
@@ -98,7 +98,7 @@ body {
 .cat .tongue { fill: #8f4d53; }
 .cat .mouth-fangs { fill: #d9d3cb; }
 
-/* hearts when petted: small, white, chalky like her face lines */
+/* hearts when petted: small, white, drawn clean */
 .cat .heart { fill: #f3f0ea; }
 
 /* landing: little chalky dust puffs */

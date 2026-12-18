@@ -1,0 +1,89 @@
+<!doctype html>
+<!-- Dev-only: her face (eyes, whiskers, fangs, mouth) in the filters that
+     were tried for it, side by side with how she looks now (her fur's grain,
+     no wobble). Nothing in the app is changed. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>gadse – fur filter on her face</title>
+    <link rel="stylesheet" href="../src/styles.css" />
+    <style>
+      html, body { overflow: auto; background: #e9e6e1; font: 13px system-ui, sans-serif; color: #3a332c; }
+      h1 { font-size: 18px; font-weight: 600; margin: 18px 20px 4px; }
+      p.lead { margin: 0 20px 14px; color: #6b6158; max-width: 820px; }
+      .row { display: grid; grid-template-columns: 150px repeat(4, 190px); gap: 10px; padding: 0 16px 10px; align-items: center; }
+      .row.head { font-weight: 600; color: #6b6158; }
+      .name b { display: block; font-size: 14px; color: #3a332c; }
+      .name span { color: #7a6f65; }
+      .art { position: relative; width: 190px; height: 203px; background: #f6f4f0; border-radius: 12px; overflow: hidden; }
+      .art svg.cat { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+      .art.big { width: 380px; height: 406px; }
+      h2 { font-size: 15px; font-weight: 600; margin: 22px 20px 8px; }
+      #big { display: flex; flex-wrap: wrap; gap: 14px; padding: 0 16px 30px; }
+      #big figure { margin: 0; }
+      #big figcaption { margin-top: 6px; font-weight: 600; }
+      #big .now .art { outline: 2px solid #3a332c; }
+      .row.now .art { outline: 2px solid #3a332c; }
+    </style>
+  </head>
+  <body>
+    <h1>Fur filter on her face</h1>
+    <p class="lead">The top row is how she looks now: her face in her fur's fine grain, without its slow wobble. The rows below draw her eyes, whiskers, fangs and mouth through the other filters that were tried. Below them, each one sitting at twice the size.</p>
+    <div class="row head"><div></div><div>sitting</div><div>staring</div><div>lying</div><div>asleep</div></div>
+    <div id="rows"></div>
+    <h2>Sitting, 2×</h2>
+    <div id="big"></div>
+
+    <script src="../src/cat.js"></script>
+    <script>
+      const FACE = "g.face, g.eye-layer";
+      // point every face layer at a filter made by make(svg, furId)
+      const faceThrough = (make) => (svg) => {
+        const fur = svg.querySelector('filter[id^="fur"]:not([id^="furgoo"]):not([id^="furface"])');
+        const id = make(svg, fur);
+        svg.querySelectorAll(FACE).forEach((g) => g.setAttribute("filter", `url(#${id})`));
+      };
+      // a copy of her fur filter with its own id, its innards changed by edit
+      const furCopy = (suffix, edit) => (svg, fur) => {
+        const f = fur.cloneNode(true);
+        f.id = fur.id + suffix;
+        edit(f);
+        fur.parentNode.appendChild(f);
+        // the rig only boils the grain it found at creation: keep the copy's in step
+        const from = fur.querySelector("feTurbulence.boil"), to = f.querySelector("feTurbulence.boil");
+        setInterval(() => to.setAttribute("seed", from.getAttribute("seed")), 70);
+        return f.id;
+      };
+      const VARIANTS = [
+        { name: "As she is now", note: "her fur's fine grain, without the slow wobble", cls: "now", apply: () => {} },
+        { name: "Chalk, as before", note: "a coarser grain, softened a touch",
+          apply: faceThrough((svg) => svg.querySelector('filter[id^="chalk"]').id) },
+        { name: "Fur filter, as is", note: "the exact filter on her head: slow outline wobble + fine grain",
+          apply: faceThrough((svg, fur) => fur.id) },
+        { name: "Fur filter, softer wobble", note: "the fur filter with its wobble halved (5 → 2.5)",
+          apply: faceThrough(furCopy("face-h", (f) => {
+            f.querySelector('feDisplacementMap').setAttribute("scale", "2.5");
+          })) },
+      ];
+      const rows = document.getElementById("rows");
+      for (const v of VARIANTS) {
+        const row = document.createElement("div");
+        row.className = "row " + (v.cls || "");
+        row.innerHTML = `<div class="name"><b>${v.name}</b><span>${v.note}</span></div>`;
+        for (const state of ["sit", "sit-stare", "lie", "sleep"]) {
+          const art = document.createElement("div");
+          art.className = "art";
+          row.appendChild(art);
+          const cat = GadseRig.create(art, { state });
+          v.apply(cat.el);
+        }
+        rows.appendChild(row);
+        const fig = document.createElement("figure");
+        fig.className = v.cls || "";
+        fig.innerHTML = `<div class="art big"></div><figcaption>${v.name}</figcaption>`;
+        document.getElementById("big").appendChild(fig);
+        v.apply(GadseRig.create(fig.firstChild, { state: "sit" }).el);
+      }
+    </script>
+  </body>
+</html>

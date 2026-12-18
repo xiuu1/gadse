@@ -549,7 +549,7 @@
     "M-40 -1.5 L-22 -1.5 C -15.5 -1.5, -9.5 3.4, -4.7 3.4 C -2.2 3.4, -0.7 2.1, 0 0.9 " +
     "C 0.7 2.1, 2.2 3.4, 4.7 3.4 C 9.5 3.4, 15.5 -1.5, 22 -1.5 L40 -1.5 L40 60 L-40 60 Z";
   // the same "ω" as a strip just above it (a touch over the paper's edge, so
-  // where the chalk grain pushes it up no clean edge shows below it)
+  // where the grain pushes it up no clean edge shows below it)
   const LETTER_LIP =
     "M-26 -0.8 L-22 -0.8 C -15.5 -0.8, -9.5 4.1, -4.7 4.1 C -2.2 4.1, -0.7 2.8, 0 1.6 " +
     "C 0.7 2.8, 2.2 4.1, 4.7 4.1 C 9.5 4.1, 15.5 -0.8, 22 -0.8 L26 -0.8 L26 -6 L-26 -6 Z";
@@ -705,7 +705,7 @@
   // hairlines: the outline of the filter's box, or of an invisible shape in
   // it (a letter's hit area). Their
   // colours are all near black or near white, so sRGB looks the same. And only
-  // what actually needs a filter gets one (her fur, the chalk and the goo): a filter that
+  // what actually needs a filter gets one (her fur, her face, the chalk and the goo): a filter that
   // changes nothing still draws its layer through a box of its own.
   function buildDefs(svg, id) {
     const defs = el("defs", {}, svg);
@@ -724,8 +724,15 @@
         <feTurbulence class="boil" type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="1" result="grain" />
         <feDisplacementMap in="w" in2="grain" scale="3.2" xChannelSelector="R" yChannelSelector="G" />
       </filter>
-      <!-- chalk: her face and landing dust. A coarser grain than her
-           fur's, softened a touch, so her lines look drawn in chalk -->
+      <!-- furface: her face (eyes, whiskers, fangs, mouth). Her fur's fine
+           grain, so her face lines have the same fuzzy edge as her fur, but
+           without its slow wobble, which bends small lines into lumps -->
+      <filter id="furface${id}" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+        <feTurbulence class="boil" type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="1" result="grain" />
+        <feDisplacementMap in="SourceGraphic" in2="grain" scale="3.2" xChannelSelector="R" yChannelSelector="G" />
+      </filter>
+      <!-- chalk: her landing dust. A coarser grain than her fur's,
+           softened a touch, so it looks drawn in chalk -->
       <filter id="chalk${id}" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
         <feTurbulence class="boil" type="fractalNoise" baseFrequency="0.7" numOctaves="2" seed="2" result="n" />
         <feDisplacementMap in="SourceGraphic" in2="n" scale="3" xChannelSelector="R" yChannelSelector="G" result="d" />
@@ -819,7 +826,7 @@
       morph = { pts, to: mirroredSkull(pts) };
     }
 
-    const face = el("g", { class: "face", filter: `url(#chalk${id})` }, head);
+    const face = el("g", { class: "face", filter: `url(#furface${id})` }, head);
     const eyes = P.eyes.map((e, i) => buildEye(face, defs, e, `${id}${poseName}${i}`, i === 0 ? -1 : 1, poseName));
 
     const ticks = el("g", { class: "ticks" }, face);
@@ -834,14 +841,14 @@
       const clipId = `lclip${id}${poseName}`;
       el("path", { d: LETTER_CLIP }, el("clipPath", { id: clipId }, defs));
       // (drawn just under her face rather than in it: crisp, out of the
-      // face's chalk filter, with the fangs still over it)
+      // face's filter, with the fangs still over it)
       const g = el("g", { class: "letter", "clip-path": `url(#${clipId})` }, head);
       head.insertBefore(g, face);
       const paper = el("g", {}, g);
       // a bit more paper up inside her mouth, so the edge stays tucked in
       // when the letter swings
       el("rect", { class: "letter-paper", x: -18, y: -10, width: 36, height: 9 }, paper);
-      // her mouth line over it stays chalky like the rest of her face: a thin
+      // her mouth line over it stays grainy like the rest of her face: a thin
       // strip of her ink along the letter's top edge, in the face's filter
       const lip = el("path", { class: "letter-lip", d: LETTER_LIP }, face);
       letter = { g, paper: letterShape(paper), lip };
@@ -881,7 +888,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Floaters: hearts when she's petted. Small, white and clean (no chalk).
+  // Floaters: hearts when she's petted. Small, white and clean (no filter).
   // They pop in, float up with a gentle sway and fade out softly.
   // Used by the cat and by the marks window, which takes them over (with
   // their age) when she's moved away, so they stay where they were.
@@ -963,7 +970,7 @@
     const rigs = {};
     for (const name in POSES) rigs[name] = buildRig(scene, defs, name, id);
     // lying down, her eyes, whiskers and fangs are drawn here, on top of the blob she becomes
-    const eyeLayer = el("g", { class: "eye-layer", transform: "translate(0 16)", filter: `url(#chalk${id})`, "pointer-events": "none" }, svg);
+    const eyeLayer = el("g", { class: "eye-layer", transform: "translate(0 16)", filter: `url(#furface${id})`, "pointer-events": "none" }, svg);
     const tickLayer = el("g", { class: "ticks" }, eyeLayer);
     let carried = null; // the transition whose face is out here: { trans, R, spare }
     // scratch marks on the "glass": a mark grows behind a dragging paw, and
