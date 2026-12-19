@@ -158,38 +158,89 @@ fn lift_marks(app: AppHandle) {
     lift_marks_over(&app, on_top(&load_settings(&app)));
 }
 
-/// macOS: lets her windows go up past the top of the screen, as they can on
-/// Windows. AppKit pulls a window back down whenever its top edge would be
-/// above the menu bar (constrainFrameRect:toScreen:), even a borderless one,
-/// so with the empty room her window has above her she'd stop well short of
-/// the top when dragged. This answers it with the frame unchanged, for the
-/// window class all of ours share (tao's TaoWindow).
+/// macOS: what AppKit does with her windows that Tauri has no setting for.
 #[cfg(target_os = "macos")]
-fn unconstrain_windows(window: &WebviewWindow) {
+mod macos {
+    use std::ffi::c_void;
+
     use objc2::{
-        ffi,
+        ffi, msg_send,
         runtime::{AnyObject, Imp, Sel},
         sel,
     };
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct Rect {
-        x: f64,
-        y: f64,
-        w: f64,
-        h: f64,
+
+    /// NSWindowCollectionBehaviorStationary: Show Desktop and Mission Control
+    /// leave the window where it is, like the desktop itself, instead of
+    /// sweeping it off the screen with all the other windows.
+    const STATIONARY: usize = 1 << 4;
+    /// NSPopUpMenuWindowLevel: above the floating level she's on.
+    const POP_UP_MENU_LEVEL: isize = 101;
+
+    unsafe fn object<'a>(ns_window: *mut c_void) -> Option<&'a AnyObject> {
+        (ns_window as *const AnyObject).as_ref()
     }
-    extern "C-unwind" fn unconstrained(_this: *mut AnyObject, _cmd: Sel, frame: Rect, _screen: *mut AnyObject) -> Rect {
-        frame
+
+    /// Show Desktop doesn't sweep the window away (see STATIONARY).
+    pub unsafe fn stay_on_show_desktop(ns_window: *mut c_void) {
+        let Some(w) = object(ns_window) else { return };
+        let behavior: usize = msg_send![w, collectionBehavior];
+        let _: () = msg_send![w, setCollectionBehavior: behavior | STATIONARY];
     }
-    let Ok(ns_window) = window.ns_window() else { return };
-    let Some(ns_window) = (unsafe { (ns_window as *const AnyObject).as_ref() }) else { return };
-    let class = ns_window.class() as *const _ as *mut _;
-    const TYPES: &std::ffi::CStr = c"{CGRect={CGPoint=dd}{CGSize=dd}}@:{CGRect={CGPoint=dd}{CGSize=dd}}@";
-    unsafe {
+
+    /// The window goes on a level above hers, so clicking her (which brings
+    /// her window to the front of its level) can't cover it.
+    pub unsafe fn above_her(ns_window: *mut c_void) {
+        let Some(w) = object(ns_window) else { return };
+        let _: () = msg_send![w, setLevel: POP_UP_MENU_LEVEL];
+    }
+
+    /// To the front of its level, without activating the app.
+    pub unsafe fn order_front(ns_window: *mut c_void) {
+        let Some(w) = object(ns_window) else { return };
+        let _: () = msg_send![w, orderFrontRegardless];
+    }
+
+    /// Lets her windows go up past the top of the screen, as they can on
+    /// Windows. AppKit pulls a window back down whenever its top edge would be
+    /// above the menu bar (constrainFrameRect:toScreen:), even a borderless
+    /// one, so with the empty room her window has above her she'd stop well
+    /// short of the top when dragged. This answers it with the frame
+    /// unchanged, for the window class all of ours share (tao's TaoWindow).
+    pub unsafe fn unconstrain(ns_window: *mut c_void) {
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct Rect {
+            x: f64,
+            y: f64,
+            w: f64,
+            h: f64,
+        }
+        extern "C-unwind" fn unconstrained(_this: *mut AnyObject, _cmd: Sel, frame: Rect, _screen: *mut AnyObject) -> Rect {
+            frame
+        }
+        let Some(w) = object(ns_window) else { return };
+        let class = w.class() as *const _ as *mut _;
+        const TYPES: &std::ffi::CStr = c"{CGRect={CGPoint=dd}{CGSize=dd}}@:{CGRect={CGPoint=dd}{CGSize=dd}}@";
         let imp: Imp = std::mem::transmute(unconstrained as extern "C-unwind" fn(_, _, _, _) -> _);
         // (adds it to that class, over NSWindow's: false if it's there already)
         ffi::class_addMethod(class, sel!(constrainFrameRect:toScreen:), imp, TYPES.as_ptr());
+    }
+}
+
+/// macOS, at the start (on the main thread): all her windows may go past the
+/// top of the screen and stay put through Show Desktop, and the cucumber is
+/// on a level above hers.
+#[cfg(target_os = "macos")]
+fn macos_windows(app: &tauri::App) {
+    for (label, window) in app.webview_windows() {
+        let Ok(ns_window) = window.ns_window() else { continue };
+        unsafe {
+            macos::unconstrain(ns_window);
+            macos::stay_on_show_desktop(ns_window);
+            if label == "cucumber" {
+                macos::above_her(ns_window);
+            }
+        }
     }
 }
 
@@ -568,7 +619,20 @@ fn raise(window: &WebviewWindow) {
     }
 }
 
-#[cfg(not(windows))]
+/// macOS: to the front of its level, without making gadse the active app.
+/// (Not by switching "always on top" off and on, as Linux does: that would put
+/// the cucumber back on the floating level, under her, see macos_windows.)
+#[cfg(target_os = "macos")]
+fn raise(window: &WebviewWindow) {
+    let w = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        if let Ok(ns_window) = w.ns_window() {
+            unsafe { macos::order_front(ns_window) };
+        }
+    });
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn raise(window: &WebviewWindow) {
     let _ = window.set_always_on_top(false);
     let _ = window.set_always_on_top(true);
@@ -1126,9 +1190,7 @@ fn main() {
             }
 
             #[cfg(target_os = "macos")]
-            if let Some(window) = app.get_webview_window("main") {
-                unconstrain_windows(&window);
-            }
+            macos_windows(app);
 
             let handle = app.handle().clone();
             let settings = load_settings(&handle);
