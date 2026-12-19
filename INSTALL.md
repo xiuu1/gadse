@@ -20,6 +20,12 @@ Everything is in her right-click menu.
 2. Open gadse from Applications. macOS says it can't check the developer → click **Done**.
 3. Open **System Settings → Privacy & Security**, scroll down, click **Open Anyway** and confirm.
    (You only need to do this once. The app isn't signed with an Apple Developer ID.)
+4. No **Open Anyway** there, or it still says *"gadse" can't be opened*? Open **Terminal**
+   (**⌘ Space**, type `Terminal`, Enter), run this and open gadse again:
+
+   ```
+   xattr -dr com.apple.quarantine /Applications/gadse.app
+   ```
 
 ## First start
 
