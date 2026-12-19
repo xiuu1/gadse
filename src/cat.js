@@ -968,6 +968,23 @@
     container.appendChild(svg);
     const defs = buildDefs(svg, id);
     const scene = el("g", { transform: "translate(0 16)" }, svg);
+    // From an element's own coordinates to the page's px. Not its
+    // getScreenCTM() as it is: WebKit (the webview on macOS) leaves out CSS
+    // transforms on the page around the svg, such as the scale her stage is
+    // drawn at for her size, so there she'd be off by that. Between two of
+    // her own elements it's right everywhere (whatever's left out drops out),
+    // and so is where the svg's box is on the page.
+    function toPage(node) {
+      const own = node.getScreenCTM(), whole = svg.getScreenCTM();
+      if (!own || !whole) return null;
+      const r = svg.getBoundingClientRect();
+      const m = svg.createSVGMatrix();
+      m.a = r.width / 240; // (viewBox 0 0 240 256, drawn at that shape)
+      m.d = r.height / 256;
+      m.e = r.left;
+      m.f = r.top;
+      return m.multiply(whole.inverse().multiply(own));
+    }
     const rigs = {};
     for (const name in POSES) rigs[name] = buildRig(scene, defs, name, id);
     // lying down, her eyes, whiskers and fangs are drawn here, on top of the blob she becomes
@@ -2799,7 +2816,7 @@
       // remember where the pointer went down; returns "head" | "body"
       // (tail and ears can't be grabbed at all, see styles.css)
       grab(clientX, clientY, targetEl) {
-        const m = scene.getScreenCTM();
+        const m = toPage(scene);
         let gx = 120, gy = 54;
         if (m) {
           const pt = svg.createSVGPoint();
@@ -2922,7 +2939,7 @@
       // spot where she normally stands; 0 if no feet are out
       footDrop() {
         const R = rigs.sit;
-        const m = scene.getScreenCTM();
+        const m = toPage(scene);
         if (!R.feet || !m || sp.feetOut.x < 0.3) return 0;
         const inv = m.inverse();
         let low = -Infinity;
@@ -3016,7 +3033,7 @@
       bump(amount = 1) { sp.squash.v -= 1.6 * amount; },
       // where her mouth is on the page right now (px), or null (no mouth in this pose)
       mouth() {
-        const m = mouthAt && mouthAt.face.getScreenCTM();
+        const m = mouthAt && toPage(mouthAt.face);
         if (!m) return null;
         const s = svg.createSVGPoint();
         s.x = mouthAt.x;
