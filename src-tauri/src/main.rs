@@ -158,6 +158,41 @@ fn lift_marks(app: AppHandle) {
     lift_marks_over(&app, on_top(&load_settings(&app)));
 }
 
+/// macOS: lets her windows go up past the top of the screen, as they can on
+/// Windows. AppKit pulls a window back down whenever its top edge would be
+/// above the menu bar (constrainFrameRect:toScreen:), even a borderless one,
+/// so with the empty room her window has above her she'd stop well short of
+/// the top when dragged. This answers it with the frame unchanged, for the
+/// window class all of ours share (tao's TaoWindow).
+#[cfg(target_os = "macos")]
+fn unconstrain_windows(window: &WebviewWindow) {
+    use objc2::{
+        ffi,
+        runtime::{AnyObject, Imp, Sel},
+        sel,
+    };
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Rect {
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+    }
+    extern "C-unwind" fn unconstrained(_this: *mut AnyObject, _cmd: Sel, frame: Rect, _screen: *mut AnyObject) -> Rect {
+        frame
+    }
+    let Ok(ns_window) = window.ns_window() else { return };
+    let Some(ns_window) = (unsafe { (ns_window as *const AnyObject).as_ref() }) else { return };
+    let class = ns_window.class() as *const _ as *mut _;
+    const TYPES: &std::ffi::CStr = c"{CGRect={CGPoint=dd}{CGSize=dd}}@:{CGRect={CGPoint=dd}{CGSize=dd}}@";
+    unsafe {
+        let imp: Imp = std::mem::transmute(unconstrained as extern "C-unwind" fn(_, _, _, _) -> _);
+        // (adds it to that class, over NSWindow's: false if it's there already)
+        ffi::class_addMethod(class, sel!(constrainFrameRect:toScreen:), imp, TYPES.as_ptr());
+    }
+}
+
 /// Windows: puts `window` directly above `below` in the z-order (under
 /// whatever was above `below`), without activating it. Both are on the same
 /// band (topmost or not, as `topmost` says). Inserting under a window of the
@@ -401,15 +436,12 @@ fn menu_open(app: AppHandle, w: f64, h: f64) {
     const MARGIN: f64 = 14.0; // (menu.html: --margin)
     let Some(window) = app.get_webview_window("menu") else { return };
     let [cx, cy] = *MENU_AT.lock().unwrap();
-    let monitor = app.monitor_from_point(cx as f64, cy as f64).ok().flatten();
-    let scale = monitor.as_ref().map_or(1.0, |m| m.scale_factor());
-    let (w, h, m) = ((w * scale).round() as i32, (h * scale).round() as i32, (MARGIN * scale).round() as i32);
+    let (cursor, area, unit) = screen_at(&app, [cx as f64, cy as f64]);
+    let (w, h, m) = ((w * unit).round(), (h * unit).round(), (MARGIN * unit).round());
+    let [cx, cy] = cursor;
     let mut x = cx - m;
     let mut y = cy - m;
-    if let Some(monitor) = &monitor {
-        let a = monitor.work_area();
-        let (left, top) = (a.position.x, a.position.y);
-        let (right, bottom) = (left + a.size.width as i32, top + a.size.height as i32);
+    if let Some([left, top, right, bottom]) = area {
         if x + w - m > right {
             x = cx - w + m;
         }
@@ -419,12 +451,54 @@ fn menu_open(app: AppHandle, w: f64, h: f64) {
         x = x.clamp(left - m, (right - w + m).max(left - m));
         y = y.clamp(top - m, (bottom - h + m).max(top - m));
     }
-    let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
-    let _ = window.set_size(tauri::PhysicalSize::new(w as u32, h as u32));
+    place_menu(&window, [x, y], [w, h]);
     let _ = window.show();
     raise(&window); // (in front of her, whatever layer she's on)
     let _ = window.set_focus();
     MENU_OPEN.store(true, Ordering::Relaxed);
+}
+
+/// The cursor (given in physical px, as cursor_position has it) and the work
+/// area of the screen it's on, [left, top, right, bottom], in the units the
+/// menu is placed in, and how many of those a logical px is: physical px
+/// (Windows), or points on macOS. (There, cursor_position is in the main
+/// screen's pixels but monitor_from_point wants points, so on a Retina screen
+/// asking with the cursor as it is finds no screen, or the wrong one.)
+#[cfg(target_os = "macos")]
+fn screen_at(app: &AppHandle, cursor: [f64; 2]) -> ([f64; 2], Option<[f64; 4]>, f64) {
+    let main = app.primary_monitor().ok().flatten().map_or(1.0, |m| m.scale_factor());
+    let c = [cursor[0] / main, cursor[1] / main];
+    let area = app.monitor_from_point(c[0], c[1]).ok().flatten().map(|m| {
+        let (a, s) = (m.work_area(), m.scale_factor());
+        let (left, top) = (a.position.x as f64 / s, a.position.y as f64 / s);
+        [left, top, left + a.size.width as f64 / s, top + a.size.height as f64 / s]
+    });
+    (c, area, 1.0)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn screen_at(app: &AppHandle, cursor: [f64; 2]) -> ([f64; 2], Option<[f64; 4]>, f64) {
+    let monitor = app.monitor_from_point(cursor[0], cursor[1]).ok().flatten();
+    let scale = monitor.as_ref().map_or(1.0, |m| m.scale_factor());
+    let area = monitor.map(|m| {
+        let a = m.work_area();
+        let (left, top) = (a.position.x as f64, a.position.y as f64);
+        [left, top, left + a.size.width as f64, top + a.size.height as f64]
+    });
+    (cursor, area, scale)
+}
+
+/// Puts the menu there, this big (in screen_at's units).
+#[cfg(target_os = "macos")]
+fn place_menu(window: &WebviewWindow, at: [f64; 2], size: [f64; 2]) {
+    let _ = window.set_position(tauri::LogicalPosition::new(at[0], at[1]));
+    let _ = window.set_size(tauri::LogicalSize::new(size[0], size[1]));
+}
+
+#[cfg(not(target_os = "macos"))]
+fn place_menu(window: &WebviewWindow, at: [f64; 2], size: [f64; 2]) {
+    let _ = window.set_position(tauri::PhysicalPosition::new(at[0] as i32, at[1] as i32));
+    let _ = window.set_size(tauri::PhysicalSize::new(size[0] as u32, size[1] as u32));
 }
 
 #[tauri::command]
@@ -1049,6 +1123,11 @@ fn main() {
             #[cfg(target_os = "macos")]
             if !dev_mode() {
                 app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            }
+
+            #[cfg(target_os = "macos")]
+            if let Some(window) = app.get_webview_window("main") {
+                unconstrain_windows(&window);
             }
 
             let handle = app.handle().clone();
